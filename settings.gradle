@@ -1,4 +1,4 @@
-rootProject.name = 'DemoJavaPlugin'
+rootProject.name = 'LuaCreator'
 
 include ":MCreator"
 project(":MCreator").projectDir = file(mcreator_path)

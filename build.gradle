@@ -11,7 +11,7 @@ repositories {
     flatDir { dirs mcreator_path + '/lib' }
 }
 
-group = 'net.mcreator.demojavaplugin'
+group = 'com.github.lordzintick'
 version = new JsonSlurper().parse(file('src/main/resources/plugin.json'))['info']['version']
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
@@ -41,7 +41,7 @@ rootProject.project(':MCreator').afterEvaluate { mcreator ->
 }
 
 tasks.jar {
-    archiveFileName.set("demo-plugin.zip")
+    archiveFileName.set("luacreator-20263.zip")
 
     from {
         configurations.export.collect { it.isDirectory() ? it : zipTree(it) }
