@@ -25,6 +25,8 @@ dependencies {
 
     // Use "export" configuration for dependencies that should be included in the plugin (if MCreator does not provide them)
     // export group: 'org.example', name: 'example-library', version: '1.2.3'
+    export 'org.luaj:luaj-jse:3.0.1'
+    export 'com.fifesoft:rsyntaxtextarea:4.1.0'
 }
 
 // MCreator's build script configures idea.project, which only exists on the root project. As MCreator is included
