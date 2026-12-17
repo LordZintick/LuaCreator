@@ -3,21 +3,40 @@ package com.github.lordzintick.util;
 import net.mcreator.workspace.Workspace;
 
 import javax.imageio.ImageIO;
+import javax.swing.*;
+import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 
 public final class FileUtil {
     private FileUtil() {}
 
     public static File getPluginFolder(Workspace workspace) {
-        return new File(workspace.getWorkspaceFolder(), ".luacreator");
+        File folder = new File(workspace.getWorkspaceFolder(), ".luacreator");
+        if (!folder.exists()) {
+            try {
+                Files.createDirectories(folder.toPath());
+            } catch (IOException e) {
+                throw new RuntimeException("An error occurred when creating plugin folder:", e);
+            }
+        }
+        return folder;
     }
 
     public static File getScriptsFolder(Workspace workspace) {
-        return new File(getPluginFolder(workspace), "scripts");
+        File folder = new File(getPluginFolder(workspace), "scripts");
+        if (!folder.exists()) {
+            try {
+                Files.createDirectories(folder.toPath());
+            } catch (IOException e) {
+                throw new RuntimeException("An error occurred when creating scripts folder:", e);
+            }
+        }
+        return folder;
     }
 
     public static BufferedImage getImageResource(String path) {
@@ -36,5 +55,23 @@ public final class FileUtil {
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to load image: " + normalized, e);
         }
+    }
+
+    public static ImageIcon scaleIcon(ImageIcon icon, double scale) {
+        int newWidth = (int) Math.round(icon.getIconWidth() * scale);
+        int newHeight = (int) Math.round(icon.getIconHeight() * scale);
+
+        BufferedImage scaled = new BufferedImage(
+                newWidth, newHeight, BufferedImage.TYPE_INT_ARGB
+        );
+        Graphics2D g2d = scaled.createGraphics();
+        g2d.setRenderingHint(
+                RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BILINEAR
+        );
+        g2d.drawImage(icon.getImage(), 0, 0, newWidth, newHeight, null);
+        g2d.dispose();
+
+        return new ImageIcon(scaled);
     }
 }

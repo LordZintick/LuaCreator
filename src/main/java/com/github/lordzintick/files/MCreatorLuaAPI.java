@@ -37,13 +37,22 @@ public class MCreatorLuaAPI {
     }
 
     public LuaValue addElement(String typeName, String name, LuaTable config) {
-        if (workspace.getModElementByName(name) != null) throw new IllegalArgumentException("Mod element \"" + name + "\" already exists!");
+        ModElement existing = workspace.getModElementByName(name);
+        if (existing != null) {
+            LuaValue override = config.get("override");
+
+            if (!override.isnil() && override.checkboolean()) {
+                workspace.removeModElement(existing);
+            } else {
+                throw new IllegalArgumentException("Mod element \"" + name + "\" already exists!");
+            }
+        }
 
         ModElementType<?> type = LuaUtil.resolveType(typeName);
         ModElement elementRef = new ModElement(workspace, name, type);
         GeneratableElement element = LuaUtil.instantiateElement(type, elementRef);
 
-        if (config != null && !config.isnil()) LuaUtil.editObjectFields(element, config);
+        if (config != null && !config.isnil()) // TODO: Re-implement field editing using ElementConfigurators
 
         workspace.getModElementManager().storeModElement(element);
         workspace.addModElement(elementRef);

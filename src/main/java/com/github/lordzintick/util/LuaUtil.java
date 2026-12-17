@@ -1,14 +1,21 @@
 package com.github.lordzintick.util;
 
+import com.github.lordzintick.LuaCreatorPlugin;
 import net.mcreator.element.GeneratableElement;
 import net.mcreator.element.ModElementType;
 import net.mcreator.element.ModElementTypeLoader;
+import net.mcreator.io.ResourcePointer;
+import net.mcreator.io.TemplatesLoader;
 import net.mcreator.ui.MCreator;
+import net.mcreator.ui.init.ImageMakerTexturesCache;
 import net.mcreator.workspace.Workspace;
 import net.mcreator.workspace.elements.ModElement;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.luaj.vm2.LuaFunction;
 import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
+import org.luaj.vm2.Varargs;
 import org.luaj.vm2.lib.jse.CoerceJavaToLua;
 import org.luaj.vm2.lib.jse.CoerceLuaToJava;
 import net.mcreator.ui.workspace.resources.TextureType;
@@ -31,6 +38,8 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 public final class LuaUtil {
+    private static final Logger LOG = LogManager.getLogger("Lua Script Util");
+
     private LuaUtil() {}
 
     private static final List<String> BLOCKED_FIELDS = List.of("modElement", "_elementName", "_elementType");
@@ -66,6 +75,17 @@ public final class LuaUtil {
         }
 
         return updatedNames;
+    }
+
+    public static void forEach(LuaTable table, BiConsumer<LuaValue, LuaValue> consumer) {
+        LuaValue k = LuaValue.NIL;
+        while (true) {
+            Varargs n = table.next(k);
+            if ((k = n.arg1()).isnil()) break;
+
+            LuaValue v = n.arg(2);
+            consumer.accept(k, v);
+        }
     }
 
     public static void editObjectFields(Object target, LuaTable table) {
@@ -145,8 +165,8 @@ public final class LuaUtil {
         BufferedImage layer;
         LuaValue templateVal = layerDef.get("template");
         if (templateVal.isstring()) {
-            File tplFile = resolveTemplateFile(workspace, textureType, templateVal.tojstring());
-            layer = cloneArgb(ImageIO.read(tplFile));
+            ImageIcon img = resolveTemplateFile(templateVal.tojstring());
+            layer = cloneArgb((BufferedImage) img.getImage());
         } else {
             layer = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         }
@@ -160,12 +180,18 @@ public final class LuaUtil {
         return layer;
     }
 
-    private static File resolveTemplateFile(Workspace workspace, TextureType type, String template) {
-        File direct = new File(template);
-        if (direct.isFile()) return direct;
+    private static ImageIcon resolveTemplateFile(String template) {
+        String templatePath = template;
+        templatePath = templatePath.endsWith(".png") ? templatePath : templatePath + ".png";
+        templatePath = templatePath.startsWith("/") ? templatePath.substring(1) : templatePath;
 
-        File inWorkspace = workspace.getFolderManager().getTextureFile(template, type);
-        if (inWorkspace.isFile()) return inWorkspace;
+        if (ImageMakerTexturesCache.CACHE.isEmpty()) ImageMakerTexturesCache.init();
+
+        ResourcePointer pointer = new ResourcePointer("templates/textures/texturemaker/" + templatePath);
+        //LOG.info("Loading template \"{}\"...", pointer.identifier);
+
+        ImageIcon img = ImageMakerTexturesCache.CACHE.get(pointer);
+        if (img != null) return img;
 
         throw new IllegalArgumentException("Template image not found: " + template);
     }
@@ -210,18 +236,29 @@ public final class LuaUtil {
     private static Color parseColor(LuaValue val) {
         if (val.isstring()) {
             String hex = val.tojstring().trim();
-            if (hex.startsWith("#")) {
-                hex = hex.substring(1);
-            }
-            if (hex.length() == 6) {
-                return new Color(Integer.parseInt(hex, 16), false);
-            }
-            if (hex.length() == 8) {
-                return new Color((int) Long.parseLong(hex, 16), true);
-            }
+            if (hex.startsWith("#")) hex = hex.substring(1);
+
+            if (hex.length() == 6) return new Color(Integer.parseInt(hex, 16), false);
+            if (hex.length() == 8) return new Color((int) Long.parseLong(hex, 16), true);
+
             throw new IllegalArgumentException("Expected #RRGGBB or #AARRGGBB color: " + val.tojstring());
         }
         return new Color(val.toint(), true);
+    }
+
+    private static LuaTable getPixelContext(int w, int h, int x, int y, int a, int r, int g, int b) {
+        LuaTable ctx = LuaTable.tableOf();
+
+        ctx.set("w", w);
+        ctx.set("h", h);
+        ctx.set("x", x);
+        ctx.set("y", y);
+        ctx.set("a", a);
+        ctx.set("r", r);
+        ctx.set("g", g);
+        ctx.set("b", b);
+
+        return ctx;
     }
 
     private static void applyPixelCallback(BufferedImage img, LuaFunction fn) {
@@ -235,19 +272,8 @@ public final class LuaUtil {
                 int g = (argb >>> 8) & 0xFF;
                 int b = argb & 0xFF;
 
-                var res = fn.invoke(new LuaValue[] {
-                        LuaValue.valueOf(x),
-                        LuaValue.valueOf(y),
-                        LuaValue.valueOf(r),
-                        LuaValue.valueOf(g),
-                        LuaValue.valueOf(b),
-                        LuaValue.valueOf(a),
-                        LuaValue.valueOf(w),
-                        LuaValue.valueOf(h)
-                });
-                if (res.arg1().isnil()) {
-                    continue;
-                }
+                var res = fn.invoke(getPixelContext(w, h, x, y, a, r, g, b));
+                if (res.arg1().isnil()) continue;
                 int nr = clampByte(res.arg(1).optint(r));
                 int ng = clampByte(res.arg(2).optint(g));
                 int nb = clampByte(res.arg(3).optint(b));

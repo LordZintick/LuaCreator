@@ -27,9 +27,6 @@ public class LuaScript {
 
     public LuaScript(File scriptHandle) {
         this.scriptHandle = scriptHandle;
-        if (scriptHandle.getName().contains("Optional.empty")) {
-            throw new RuntimeException("Found invalid file!!!");
-        }
     }
 
     public void edit(MCreator mcreator) {
@@ -56,7 +53,7 @@ public class LuaScript {
         JPanel panel = new JPanel(new BorderLayout());
 
         BufferedImage icon = FileUtil.getImageResource("/img/script.png");
-        JLabel iconLabel = new JLabel(new ImageIcon(icon));
+        JLabel iconLabel = new JLabel(FileUtil.scaleIcon(new ImageIcon(icon), 2.5));
 
         JLabel label = new JLabel(trimmedName());
 
@@ -84,7 +81,7 @@ public class LuaScript {
     }
 
     private static void loadDefaultAPI(Globals globals, MCreator mcreator) {
-        globals.add(CoerceJavaToLua.coerce(new MCreatorLuaAPI(mcreator)));
+        globals.set("mcreator", CoerceJavaToLua.coerce(new MCreatorLuaAPI(mcreator)));
     }
 
     public void reloadScript(MCreator mCreator) {

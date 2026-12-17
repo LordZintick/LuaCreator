@@ -51,8 +51,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         super(workspacePanel);
         Workspace workspace = workspacePanel.getMCreator().getWorkspace();
 
-        scriptsManager = new ScriptsManager(workspace);
-
+        scriptsManager = new ScriptsManager(workspacePanel.getMCreator());
 
         JPanel toolbar = new JPanel(new FlowLayout());
 
@@ -83,7 +82,11 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         add(scrollPane, BorderLayout.CENTER);
 
 
-        scriptsManager.reloadScripts(workspacePanel.getMCreator());
+        scriptsManager.addScriptStopListener(_ -> {
+            if (!scriptsManager.isRunningScript()) runningScriptLabel.setText("No script running");
+        }, ScriptsManager.ScriptStopEvent.Phase.POST);
+
+        scriptsManager.reloadScripts();
         refreshScriptsDisplay(workspacePanel.getMCreator());
     }
 
@@ -106,7 +109,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (SwingUtilities.isLeftMouseButton(e) && selectedScript.get() != null) {
-                    scriptsManager.runScript(selectedScript.get());
+                    scriptsManager.runScript(selectedScript.get(), workspacePanel.getMCreator());
                     if (scriptsManager.isRunningScript()) runningScriptLabel.setText("Script \"" + scriptsManager.getRunningScript().trimmedName() + "\" is running...");
                 }
             }
@@ -121,7 +124,6 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
             public void mouseClicked(MouseEvent e) {
                 if (SwingUtilities.isLeftMouseButton(e) && scriptsManager.isRunningScript()) {
                     scriptsManager.stopRunningScript();
-                    if (!scriptsManager.isRunningScript()) runningScriptLabel.setText("No script running");
                 }
             }
         });
@@ -213,6 +215,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
             RSyntaxTextArea textArea = new RSyntaxTextArea(24, 80);
             textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_LUA);
             textArea.setCodeFoldingEnabled(true);
+            textArea.setCloseCurlyBraces(true);
 
             textArea.setText(script.read());
 
@@ -248,12 +251,15 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 }
             });
 
+            String tabID = "edit_lua_script_" + script.trimmedName();
             MCreatorTabs.Tab tab = new MCreatorTabs.Tab(
                     script.name(), new ImageIcon(FileUtil.getImageResource("img/script.png")),
-                    editorPanel, "edit_lua_script_" + script.trimmedName(), true
+                    editorPanel, tabID, true
             );
 
-            mcreator.getTabs().addTab(tab);
+            if (!mcreator.getTabs().showTab(tab)) {
+                mcreator.getTabs().addTab(tab);
+            }
         });
     }
 
@@ -292,7 +298,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
 
     @Override
     public void reloadElements() {
-        scriptsManager.reloadScripts(workspacePanel.getMCreator());
+        scriptsManager.reloadScripts();
         refreshScriptsDisplay(workspacePanel.getMCreator());
     }
 
