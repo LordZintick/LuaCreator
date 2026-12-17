@@ -30,6 +30,7 @@ public class LuaScript {
     private final File scriptHandle;
     private Globals scriptGlobals;
     public boolean started = false;
+    private boolean isErrored = false;
 
     public LuaScript(File scriptHandle) {
         this.scriptHandle = scriptHandle;
@@ -67,7 +68,7 @@ public class LuaScript {
     public JPanel createDisplay(MCreator mcreator) {
         JPanel panel = new JPanel(new BorderLayout());
 
-        BufferedImage icon = FileUtil.getImageResource("/img/script.png");
+        BufferedImage icon = isErrored ? FileUtil.getImageResource("/img/error_script.png") : FileUtil.getImageResource("/img/script.png");
         JLabel iconLabel = new JLabel(FileUtil.scaleIcon(new ImageIcon(icon), 2.5));
 
         JLabel label = new JLabel(trimmedName());
@@ -100,6 +101,7 @@ public class LuaScript {
     }
 
     public void reloadScript(MCreator mcreator, ScriptsManager scriptsManager) {
+        isErrored = false;
         try (FileReader reader = new FileReader(scriptHandle)) {
             if (STD_GLOBALS.isEmpty()) STD_GLOBALS = Optional.of(JsePlatform.standardGlobals());
 
@@ -115,6 +117,9 @@ public class LuaScript {
             this.scriptGlobals = scriptGlobals;
         } catch (IOException e) {
             throw new RuntimeException("Error when parsing lua script:", e);
+        } catch (Exception e) {
+            ScriptsManager.showScriptError(mcreator, this, new RuntimeException("An error occurred when parsing script file:", e));
+            isErrored = true;
         }
     }
 
@@ -134,11 +139,6 @@ public class LuaScript {
         }
         LuaValue val = scriptGlobals.get(name);
         val.call();
-    }
-
-    public void stop() {
-        invoke("stop");
-        started = false;
     }
 
     public boolean delete() {

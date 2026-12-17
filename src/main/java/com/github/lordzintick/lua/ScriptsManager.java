@@ -31,6 +31,11 @@ public class ScriptsManager {
         this.workspace = mcreator.getWorkspace();
     }
 
+    public static void showScriptError(MCreator mcreator, LuaScript script, Throwable error) {
+        SwingUtilities.invokeLater(() ->
+                JOptionPane.showMessageDialog(mcreator, "\"" + script.name() + "\" has encountered a problem! Details:\n\n" + Throwables.getStackTraceAsString(error), "Script Error", JOptionPane.ERROR_MESSAGE));
+    }
+
     public void addScriptStopListener(ScriptStopListener listener, ScriptStopEvent.Phase phase) {
         stopListeners.add(e -> {
             if (e.phase != phase) return;
@@ -69,11 +74,6 @@ public class ScriptsManager {
         return ImmutableList.copyOf(cachedScripts);
     }
 
-    private void showScriptError(LuaScript script, Throwable error) {
-        SwingUtilities.invokeLater(() ->
-                JOptionPane.showMessageDialog(mcreator, "\"" + script.name() + "\" has encountered a problem! Details:\n\n" + Throwables.getStackTraceAsString(error), "Script Error", JOptionPane.ERROR_MESSAGE));
-    }
-
     public void runScript(LuaScript script) {
         if (!cachedScripts.contains(script)) {
             LOG.warn("Script is not cached!");
@@ -95,7 +95,7 @@ public class ScriptsManager {
         try {
             script.invoke("run");
         } catch (Exception e) {
-            showScriptError(script, e);
+            showScriptError(mcreator, script, e);
         }
     }
 

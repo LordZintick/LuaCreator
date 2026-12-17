@@ -83,8 +83,15 @@ public class MCreatorLuaAPI {
         });
     }
 
-    public void showMessage(String message, String title, int type) {
-        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(mcreator, message, title == null ? "Message" : title, type));
+    public void showMessage(String message, String type, String title) {
+        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(mcreator, message, title == null ? "Message" : title,
+                switch (type.toLowerCase(Locale.ROOT)) {
+                    case "info", "information" -> JOptionPane.INFORMATION_MESSAGE;
+                    case "warn", "warning" -> JOptionPane.WARNING_MESSAGE;
+                    case "error" -> JOptionPane.ERROR_MESSAGE;
+                    case "question" -> JOptionPane.QUESTION_MESSAGE;
+                    default -> JOptionPane.PLAIN_MESSAGE;
+                }));
     }
 
     public void info(String msg) {

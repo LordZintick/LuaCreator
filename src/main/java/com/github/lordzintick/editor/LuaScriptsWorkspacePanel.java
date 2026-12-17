@@ -7,30 +7,33 @@ import com.github.lordzintick.util.FileUtil;
 import com.github.lordzintick.util.Validator;
 import net.mcreator.ui.MCreator;
 import net.mcreator.ui.MCreatorTabs;
+import net.mcreator.ui.init.UIRES;
 import net.mcreator.ui.workspace.AbstractMainWorkspacePanel;
 import net.mcreator.ui.workspace.AbstractWorkspacePanel;
 import net.mcreator.workspace.Workspace;
 import org.apache.commons.lang3.tuple.Pair;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
+import org.fife.ui.rsyntaxtextarea.SyntaxScheme;
 import org.fife.ui.rsyntaxtextarea.Theme;
 import org.fife.ui.rtextarea.RTextScrollPane;
 import org.jspecify.annotations.NonNull;
 
 import javax.swing.*;
+import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.BadLocationException;
 import java.awt.*;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -84,6 +87,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                            }
                        }
                    )
+                   mcreator:showMessage("Added new texture: '" .. texName .. "'", "info", "Texture Creation Complete") -- This shows a dialog box
                end
               \s""");
         TEMPLATES.put("Demo: Element Creation", """
@@ -103,6 +107,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                           }
                         }
                     )
+                    mcreator:showMessage("Added new element '" .. elemName .. "'", "info", "Mod Element Creation Complete") -- This shows a dialog box
                 end
                \s""");
         TEMPLATES.put("Demo: Edit Elements", """
@@ -121,6 +126,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                             }
                         end
                     )
+                    mcreator:showMessage("Modified " .. #changed .. " mod elements.", "info", "Edit Complete") -- This shows a dialog box
                 end
                 """);
     }
@@ -129,27 +135,37 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         super(workspacePanel);
         scriptsManager = new ScriptsManager(workspacePanel.getMCreator());
 
-        JPanel toolbar = new JPanel(new FlowLayout());
+        JPanel toolbar = new JPanel(new BorderLayout());
+        JPanel leftBar = new JPanel(new FlowLayout());
+        JPanel midBar = new JPanel(new FlowLayout());
+        JPanel rightBar = new JPanel(new FlowLayout());
+
+        JButton reloadButton = createReloadButton();
+        leftBar.add(reloadButton);
+
+        leftBar.add(new JSeparator(JSeparator.VERTICAL));
 
         JButton newScriptButton = createNewScriptButton();
-        toolbar.add(newScriptButton);
+        leftBar.add(newScriptButton);
 
         JButton editScriptButton = createEditScriptButton();
-        toolbar.add(editScriptButton);
+        leftBar.add(editScriptButton);
 
-        toolbar.add(new JSeparator(SwingConstants.VERTICAL));
 
         JButton renameScriptButton = createRenameScriptButton();
-        toolbar.add(renameScriptButton);
+        midBar.add(renameScriptButton);
 
         JButton deleteScriptButton = createDeleteScriptButton();
-        toolbar.add(deleteScriptButton);
+        midBar.add(deleteScriptButton);
 
         toolbar.add(new JSeparator(SwingConstants.VERTICAL));
 
         JButton runScriptButton = createRunScriptButton();
-        toolbar.add(runScriptButton);
+        midBar.add(runScriptButton);
 
+        toolbar.add(leftBar, BorderLayout.WEST);
+        toolbar.add(midBar, BorderLayout.CENTER);
+        toolbar.add(rightBar, BorderLayout.EAST);
         add(toolbar, BorderLayout.NORTH);
 
 
@@ -162,8 +178,22 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         refreshScriptsDisplay(workspacePanel.getMCreator());
     }
 
+    private @NonNull JButton createReloadButton() {
+        JButton reloadButton = new JButton("Reload Scripts", UIRES.get("16px.open"));
+        reloadButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    scriptsManager.reloadScripts();
+                }
+            }
+        });
+
+        return reloadButton;
+    }
+
     private @NonNull JButton createRenameScriptButton() {
-        JButton renameScriptButton = new JButton("Rename Script");
+        JButton renameScriptButton = new JButton("Rename Script", UIRES.get("16px.edit"));
         renameScriptButton.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -184,7 +214,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
     }
 
     private @NonNull JButton createEditScriptButton() {
-        JButton editScriptButton = new JButton("Edit Script");
+        JButton editScriptButton = new JButton("Edit Script", UIRES.get("16px.edit"));
         editScriptButton.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -197,7 +227,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
     }
 
     private @NonNull JButton createRunScriptButton() {
-        JButton runScriptButton = new JButton("Run Script");
+        JButton runScriptButton = new JButton("Run Script", UIRES.get("16px.runclient"));
         runScriptButton.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -210,7 +240,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
     }
 
     private @NonNull JButton createDeleteScriptButton() {
-        JButton deleteScriptButton = new JButton("Delete Script");
+        JButton deleteScriptButton = new JButton("Delete Script", UIRES.get("16px.delete"));
         deleteScriptButton.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -249,13 +279,17 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
     private @NonNull JButton createNewScriptButton() {
         MCreator mcreator = workspacePanel.getMCreator();
 
-        JButton newScriptButton = new JButton("New Script");
+        JButton newScriptButton = new JButton("New Script", UIRES.get("16px.add"));
         newScriptButton.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (SwingUtilities.isLeftMouseButton(e)) {
-                    Optional<Pair<String, String>> result = DialogUtil.textFieldPlusDropdown(mcreator, "Create New Lua Script", "Enter the name of the new script: ",
-                            TEMPLATES.keySet().stream().toList(), getScriptNameValidators(mcreator.getWorkspace()), java.util.List.of());
+                    Optional<Pair<String, String>> result = DialogUtil.textFieldPlusDropdown(
+                            mcreator, "Create New Lua Script", "Enter the name of the new script and the template to use: ",
+                            TEMPLATES.keySet().stream()
+                                    .sorted(Comparator.naturalOrder())
+                                    .toList(),
+                            getScriptNameValidators(mcreator.getWorkspace()), java.util.List.of());
 
                     if (result.isEmpty()) return;
                     String name = result.get().getLeft();
@@ -285,6 +319,13 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         return newScriptButton;
     }
 
+    private static boolean hasDarkTheme() {
+        net.mcreator.ui.laf.themes.Theme current = net.mcreator.ui.laf.themes.Theme.current();
+        return current.getID().toLowerCase(Locale.ROOT).contains("dark") ||
+                current.getName().toLowerCase(Locale.ROOT).contains("dark") ||
+                current.getDescription().toLowerCase(Locale.ROOT).contains("dark");
+    }
+
     public void openLuaEditorTab(MCreator mcreator, LuaScript script) {
         SwingUtilities.invokeLater(() -> {
             JPanel editorPanel = new JPanel(new BorderLayout());
@@ -292,16 +333,34 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
 
             RSyntaxTextArea textArea = new RSyntaxTextArea(24, 80);
             textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_LUA);
+            textArea.setBracketMatchingEnabled(true);
             textArea.setCodeFoldingEnabled(true);
             textArea.setCloseCurlyBraces(true);
 
             textArea.setText(script.read());
 
-            try (InputStream in = RSyntaxTextArea.class.getResourceAsStream(
-                    "/org/fife/ui/rsyntaxtextarea/themes/dark.xml")) {
-                Theme theme = Theme.load(in);
-                theme.apply(textArea);
-            } catch (IOException e) {e.printStackTrace();}
+            if (hasDarkTheme()) {
+                try (InputStream in = RSyntaxTextArea.class.getResourceAsStream(
+                        "/org/fife/ui/rsyntaxtextarea/themes/dark.xml")) {
+                    Theme theme = Theme.load(in);
+                    theme.apply(textArea);
+                } catch (IOException _) {}
+            }
+
+            textArea.addKeyListener(new KeyAdapter() {
+                @Override
+                public void keyTyped(KeyEvent e) {
+                    if (e.getKeyChar() == '{') {
+                        int caret = textArea.getCaretPosition();
+                        try {
+                            if (!textArea.getText(caret, 1).equals("}")) {
+                                textArea.insert("}", caret);
+                                textArea.setCaretPosition(caret);
+                            }
+                        } catch (BadLocationException _) {}
+                    }
+                }
+            });
 
             editorPanel.add(new RTextScrollPane(textArea), BorderLayout.CENTER);
 

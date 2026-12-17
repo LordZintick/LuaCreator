@@ -67,7 +67,7 @@ public final class FileUtil {
         Graphics2D g2d = scaled.createGraphics();
         g2d.setRenderingHint(
                 RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
         );
         g2d.drawImage(icon.getImage(), 0, 0, newWidth, newHeight, null);
         g2d.dispose();
