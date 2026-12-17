@@ -1,13 +1,15 @@
-package com.github.lordzintick.files;
+package com.github.lordzintick.lua;
 
-import com.github.lordzintick.LuaScriptsWorkspacePanel;
+import com.github.lordzintick.LuaCreatorPlugin;
+import com.github.lordzintick.editor.LuaScriptsWorkspacePanel;
 import com.github.lordzintick.util.FileUtil;
+import com.github.lordzintick.util.LuaUtil;
 import net.mcreator.ui.MCreator;
+import org.apache.logging.log4j.Level;
 import org.luaj.vm2.Globals;
 import org.luaj.vm2.LuaValue;
 import org.luaj.vm2.lib.jse.CoerceJavaToLua;
 import org.luaj.vm2.lib.jse.JsePlatform;
-import org.luaj.vm2.parser.LuaParser;
 
 import javax.swing.*;
 import java.awt.*;
@@ -15,22 +17,32 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.*;
-import java.lang.ref.Reference;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Optional;
 
 public class LuaScript {
-    private static Optional<Globals> STD_GLOBALS = Optional.empty();
+    public static Optional<Globals> STD_GLOBALS = Optional.empty();
 
     private final File scriptHandle;
     private Globals scriptGlobals;
+    public boolean started = false;
 
     public LuaScript(File scriptHandle) {
         this.scriptHandle = scriptHandle;
     }
 
     public void edit(MCreator mcreator) {
-        LuaScriptsWorkspacePanel.openLuaEditorTab(mcreator, this);
+        LuaCreatorPlugin.getWorkspacePanel().openLuaEditorTab(mcreator, this);
+    }
+
+    public void rename(String newName) {
+        Path path = scriptHandle.toPath();
+        try {
+            Files.move(path, path.resolveSibling(newName));
+        } catch (IOException e) {
+            throw new RuntimeException("An error occurred when renaming lua script:", e);
+        }
     }
 
     public void write(String newContents) {
@@ -80,16 +92,19 @@ public class LuaScript {
         return scriptHandle.getName();
     }
 
-    private static void loadDefaultAPI(Globals globals, MCreator mcreator) {
-        globals.set("mcreator", CoerceJavaToLua.coerce(new MCreatorLuaAPI(mcreator)));
+    private static void loadDefaultAPI(Globals globals, MCreator mcreator, ScriptsManager scriptsManager) {
+        globals.set("mcreator", CoerceJavaToLua.coerce(new MCreatorLuaAPI(mcreator, scriptsManager)));
     }
 
-    public void reloadScript(MCreator mCreator) {
+    public void reloadScript(MCreator mcreator, ScriptsManager scriptsManager) {
         try (FileReader reader = new FileReader(scriptHandle)) {
             if (STD_GLOBALS.isEmpty()) STD_GLOBALS = Optional.of(JsePlatform.standardGlobals());
 
             Globals scriptGlobals = STD_GLOBALS.get();
-            loadDefaultAPI(scriptGlobals, mCreator);
+            scriptGlobals.STDOUT = LuaUtil.toPrintStream(ScriptsManager.LOG, Level.INFO);
+            scriptGlobals.STDERR = LuaUtil.toPrintStream(ScriptsManager.LOG, Level.ERROR);
+
+            loadDefaultAPI(scriptGlobals, mcreator, scriptsManager);
 
             LuaValue parsed = scriptGlobals.load(reader, trimmedName());
             parsed.call();
@@ -100,14 +115,28 @@ public class LuaScript {
         }
     }
 
+    public boolean has(String name) {
+        if (scriptGlobals == null) return false;
+        return !scriptGlobals.get(name).isnil();
+    }
+
     public void invoke(String name) {
-        if (scriptGlobals == null) return;
-        if (scriptGlobals.get(name).isnil()) return;
-        scriptGlobals.get(name).call();
+        if (scriptGlobals == null) {
+            ScriptsManager.LOG.warn("Script globals is null! Make sure to reload the script!");
+            return;
+        }
+        if (scriptGlobals.get(name).isnil()) {
+            ScriptsManager.LOG.warn("Undefined function \"{}\"", name);
+            return;
+        }
+        LuaValue val = scriptGlobals.get(name);
+        ScriptsManager.LOG.info("Value: " + val.tostring());
+        val.call();
     }
 
     public void stop() {
         invoke("stop");
+        started = false;
     }
 
     public boolean delete() {

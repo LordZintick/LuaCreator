@@ -1,22 +1,19 @@
 package com.github.lordzintick;
 
+import com.github.lordzintick.editor.LuaScriptsWorkspacePanel;
 import net.mcreator.plugin.JavaPlugin;
 import net.mcreator.plugin.Plugin;
 import net.mcreator.plugin.events.workspace.MCreatorClosedEvent;
 import net.mcreator.plugin.events.workspace.MCreatorLoadedEvent;
-import net.mcreator.ui.MCreator;
 import net.mcreator.ui.workspace.AbstractMainWorkspacePanel;
-import net.mcreator.ui.workspace.WorkspacePanel;
-import net.mcreator.workspace.Workspace;
 
-import java.io.File;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class LuaCreatorPlugin extends JavaPlugin {
+    private static AtomicReference<LuaScriptsWorkspacePanel> scriptsWorkspacePanel = new AtomicReference<>();
+
     public LuaCreatorPlugin(Plugin plugin) {
         super(plugin);
-
-        AtomicReference<LuaScriptsWorkspacePanel> scriptsWorkspacePanel = new AtomicReference<>();
 
         addListener(MCreatorLoadedEvent.class, event -> {
             AbstractMainWorkspacePanel workspacePanel = event.getMCreator().getWorkspacePanel();
@@ -30,4 +27,6 @@ public class LuaCreatorPlugin extends JavaPlugin {
             scriptsWorkspacePanel.get().close();
         });
     }
+
+    public static LuaScriptsWorkspacePanel getWorkspacePanel() {return scriptsWorkspacePanel.get();}
 }

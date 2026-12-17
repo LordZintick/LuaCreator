@@ -10,6 +10,7 @@ import net.mcreator.ui.MCreator;
 import net.mcreator.ui.init.ImageMakerTexturesCache;
 import net.mcreator.workspace.Workspace;
 import net.mcreator.workspace.elements.ModElement;
+import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.luaj.vm2.LuaFunction;
@@ -26,8 +27,8 @@ import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.io.File;
-import java.io.IOException;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import javax.swing.*;
 import java.lang.reflect.Constructor;
@@ -38,11 +39,45 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 public final class LuaUtil {
-    private static final Logger LOG = LogManager.getLogger("Lua Script Util");
-
     private LuaUtil() {}
 
-    private static final List<String> BLOCKED_FIELDS = List.of("modElement", "_elementName", "_elementType");
+    public static final List<String> BLOCKED_FIELDS = List.of("modElement", "_elementName", "_elementType", "override");
+
+    public static PrintStream toPrintStream(Logger logger, Level level) {
+        OutputStream out = new OutputStream() {
+            private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+
+            @Override
+            public synchronized void write(int b) {
+                buffer.write(b);
+            }
+
+            @Override
+            public synchronized void write(byte[] b, int off, int len) {
+                buffer.write(b, off, len);
+            }
+
+            @Override
+            public synchronized void flush() {
+                if (buffer.size() == 0) {
+                    return;
+                }
+                String line = buffer.toString(StandardCharsets.UTF_8)
+                        .replaceAll("\\R\\z", "");
+                buffer.reset();
+                if (!line.isEmpty()) {
+                    logger.log(level, line);
+                }
+            }
+
+            @Override
+            public void close() {
+                flush();
+            }
+        };
+
+        return new PrintStream(out, true, StandardCharsets.UTF_8);
+    }
 
     public static LuaTable mutateMatching(MCreator mcreator, LuaFunction predicate, BiConsumer<GeneratableElement, LuaTable> mutator) {
         Workspace workspace = mcreator.getWorkspace();
@@ -88,77 +123,14 @@ public final class LuaUtil {
         }
     }
 
-    public static void editObjectFields(Object target, LuaTable table) {
-        Class<?> type = target.getClass();
-
-        for (LuaValue rawKey : table.keys()) {
-            if (!rawKey.isstring()) continue;
-
-            String name = rawKey.tojstring();
-            if (BLOCKED_FIELDS.contains(name)) throw new IllegalArgumentException("Field is not writable from Lua: " + name);
-
-            Field field = findPublicField(type, name);
-            LuaValue rawVal = table.get(rawKey);
-
-            try {
-                Object converted = convertValue(rawVal, field);
-                field.set(target, converted);
-            } catch (IllegalAccessException e) {
-                throw new IllegalStateException("Cannot set field: " + name, e);
-            }
-        }
-    }
-
-    private static Field findPublicField(Class<?> type, String name) {
-        try {
-            Field field = type.getField(name);
-            int mods = field.getModifiers();
-            if (Modifier.isStatic(mods) || Modifier.isFinal(mods)) throw new IllegalArgumentException("Field is static or final: " + name);
-            return field;
-        } catch (NoSuchFieldException e) {
-            throw new IllegalArgumentException("Unknown property '" + name + "' on " + type.getSimpleName(), e);
-        }
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static Object convertValue(LuaValue val, Field field) {
-        Class<?> fieldType = field.getType();
-
-        if (val.isnil()) {
-            if (fieldType.isPrimitive()) throw new IllegalArgumentException("Cannot assign nil to primitive: " + field.getName());
-            return null;
-        }
-
-        if (fieldType.isEnum() && val.isstring()) return Enum.valueOf((Class<Enum>) fieldType, val.tojstring());
-
-        if (List.class.isAssignableFrom(fieldType) && val.istable()) {
-            LuaTable listTable = val.checktable();
-            List<Object> out = new ArrayList<>();
-            int len = listTable.length();
-            for (int i = 1; i <= len; i++) {
-                out.add(CoerceLuaToJava.coerce(listTable.get(i), Object.class));
-            }
-            return out;
-        }
-
-        return CoerceLuaToJava.coerce(val, fieldType);
-    }
-
     public static ModElementType<?> resolveType(String name) {
         String formatted = name.trim().toLowerCase(Locale.ROOT);
         return ModElementTypeLoader.getModElementType(formatted);
     }
 
-    public static GeneratableElement instantiateElement(ModElementType<?> type, ModElement modElement) {
-        Class<? extends GeneratableElement> storageClass = type.getModElementStorageClass();
-        if (storageClass == null) throw new IllegalArgumentException("ModElementType does not use a GeneratableElement storage class: " + type.getRegistryName());
-
-        try {
-            Constructor<? extends GeneratableElement> constructor = storageClass.getConstructor(ModElement.class);
-            return constructor.newInstance(modElement);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Could not instantiate " + storageClass.getName() + " for type " + type.getRegistryName(), e);
-        }
+    public static GeneratableElement instantiateElement(MCreator mcreator, ModElementType<?> type, ModElement modElement) {
+        return type.getModElementGUI(mcreator, modElement, false)
+                .getElementFromGUI();
     }
 
     public static BufferedImage buildLayer(Workspace workspace, TextureType textureType, LuaTable layerDef, int width, int height) throws IOException {
@@ -188,7 +160,6 @@ public final class LuaUtil {
         if (ImageMakerTexturesCache.CACHE.isEmpty()) ImageMakerTexturesCache.init();
 
         ResourcePointer pointer = new ResourcePointer("templates/textures/texturemaker/" + templatePath);
-        //LOG.info("Loading template \"{}\"...", pointer.identifier);
 
         ImageIcon img = ImageMakerTexturesCache.CACHE.get(pointer);
         if (img != null) return img;
@@ -274,10 +245,10 @@ public final class LuaUtil {
 
                 var res = fn.invoke(getPixelContext(w, h, x, y, a, r, g, b));
                 if (res.arg1().isnil()) continue;
-                int nr = clampByte(res.arg(1).optint(r));
-                int ng = clampByte(res.arg(2).optint(g));
-                int nb = clampByte(res.arg(3).optint(b));
-                int na = clampByte(res.arg(4).optint(a));
+                int nr = clampByte(res.arg(1).optint(a));
+                int ng = clampByte(res.arg(2).optint(r));
+                int nb = clampByte(res.arg(3).optint(g));
+                int na = clampByte(res.arg(4).optint(b));
                 img.setRGB(x, y, (na << 24) | (nr << 16) | (ng << 8) | nb);
             }
         }
