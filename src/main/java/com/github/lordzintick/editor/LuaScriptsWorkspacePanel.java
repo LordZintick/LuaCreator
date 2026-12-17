@@ -39,7 +39,6 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
     public final ScriptsManager scriptsManager;
 
     private final JPanel scriptsArea;
-    private final JLabel runningScriptLabel;
 
     private String searchTerm = "";
     private final AtomicReference<LuaScript> selectedScript = new AtomicReference<>();
@@ -48,12 +47,8 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
 
     static {
         TEMPLATES.put("Default", """
-                                function start()
+                                function run()
                                     -- This is run when the script starts.
-                                end
-                                
-                                function loop()
-                                    -- This is run repeatedly while the script is running.
                                 end
                                 
                                 function stop()
@@ -63,7 +58,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
 
         TEMPLATES.put("Empty", "");
         TEMPLATES.put("Demo: Texture Creation", """
-               function start()
+               function run()
                    local texName = mcreator:createTexture( -- This function creates a new texture. This returns the name if successful.
                   \s
                        "item", -- The type of texture, e.g. "item," "block," "screen," etc.
@@ -92,7 +87,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                end
               \s""");
         TEMPLATES.put("Demo: Element Creation", """
-                function start()
+                function run()
                     local elemName = mcreator:addElement( -- This adds a new element to the workspace. This returns the name of the element if successful.
                         "item", -- This is the type name of the element, such as "item," "block," "livingentity," etc.
                                 -- These are exactly as defined in the ModElementTypeLoader, so they don't have any underscores.
@@ -111,7 +106,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 end
                \s""");
         TEMPLATES.put("Demo: Edit Elements", """
-                function start()
+                function run()
                     local changed = mcreator:editMatching( -- This finds all mod elements that meet a certain predicate and edits their values. This returns a list of changed mod elements.
                         function(info) -- This is the predicate function. If this returns true, an element will be edited. If false, the element will be skipped.
                             -- The info object holds a table of all of the element's fields, which depend on what type of element it is.
@@ -155,12 +150,6 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         JButton runScriptButton = createRunScriptButton();
         toolbar.add(runScriptButton);
 
-        JButton stopScriptButton = createStopScriptButton();
-        toolbar.add(stopScriptButton);
-
-        runningScriptLabel = new JLabel("No running script");
-        toolbar.add(runningScriptLabel);
-
         add(toolbar, BorderLayout.NORTH);
 
 
@@ -168,12 +157,6 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         JScrollPane scrollPane = new JScrollPane(scriptsArea);
 
         add(scrollPane, BorderLayout.CENTER);
-
-
-        scriptsManager.addScriptStartListener(e ->
-                runningScriptLabel.setText("Script \"" + e.script().trimmedName() + "\" is running..."));
-        scriptsManager.addScriptStopListener(_ ->
-            runningScriptLabel.setText("No script running"), ScriptsManager.ScriptStopEvent.Phase.POST);
 
         scriptsManager.reloadScripts();
         refreshScriptsDisplay(workspacePanel.getMCreator());
@@ -226,19 +209,6 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         return runScriptButton;
     }
 
-    private @NonNull JButton createStopScriptButton() {
-        JButton stopScriptButton = new JButton("Stop Running Script");
-        stopScriptButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && scriptsManager.isRunningScript()) {
-                    scriptsManager.stopRunningScript();
-                }
-            }
-        });
-        return stopScriptButton;
-    }
-
     private @NonNull JButton createDeleteScriptButton() {
         JButton deleteScriptButton = new JButton("Delete Script");
         deleteScriptButton.addMouseListener(new MouseAdapter() {
@@ -246,12 +216,6 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
             public void mouseClicked(MouseEvent e) {
                 if (SwingUtilities.isLeftMouseButton(e)) {
                     if (selectedScript.get() == null) return;
-                    if (scriptsManager.getRunningScript() == selectedScript.get()) {
-                        JOptionPane.showMessageDialog(workspacePanel.getMCreator(),
-                                "You can't delete the running script! Stop its execution with the \"Stop Running Script\" button first.",
-                                "Cannot Delete Script", JOptionPane.QUESTION_MESSAGE);
-                        return;
-                    }
 
                     String name = selectedScript.get().name();
 
@@ -420,9 +384,5 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
     public void refilterElements() {
         searchTerm = workspacePanel.getSearchTerm();
         reloadElements();
-    }
-
-    public void close() {
-        scriptsManager.stopRunningScript();
     }
 }

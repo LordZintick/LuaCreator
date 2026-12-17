@@ -83,9 +83,8 @@ public class MCreatorLuaAPI {
         });
     }
 
-    public void showMessage(String message, LuaValue title, LuaValue type) {
-        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(mcreator, message, title.isnil() ? "Message" : title.checkjstring(),
-                type.isnil() ? JOptionPane.PLAIN_MESSAGE : type.toint()));
+    public void showMessage(String message, String title, int type) {
+        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(mcreator, message, title == null ? "Message" : title, type));
     }
 
     public void info(String msg) {

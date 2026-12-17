@@ -21,11 +21,6 @@ public class LuaCreatorPlugin extends JavaPlugin {
             scriptsWorkspacePanel.set(new LuaScriptsWorkspacePanel(workspacePanel));
             workspacePanel.addVerticalTab("Scripts", scriptsWorkspacePanel.get());
         });
-
-        addListener(MCreatorClosedEvent.class, _ -> {
-            if (scriptsWorkspacePanel.get() == null) return;
-            scriptsWorkspacePanel.get().close();
-        });
     }
 
     public static LuaScriptsWorkspacePanel getWorkspacePanel() {return scriptsWorkspacePanel.get();}

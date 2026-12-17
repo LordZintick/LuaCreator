@@ -6,6 +6,8 @@ import com.github.lordzintick.util.FileUtil;
 import com.github.lordzintick.util.LuaUtil;
 import net.mcreator.ui.MCreator;
 import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.luaj.vm2.Globals;
 import org.luaj.vm2.LuaValue;
 import org.luaj.vm2.lib.jse.CoerceJavaToLua;
@@ -23,6 +25,7 @@ import java.util.Optional;
 
 public class LuaScript {
     public static Optional<Globals> STD_GLOBALS = Optional.empty();
+    private static final Logger SCRIPT_LOG = LogManager.getLogger("Script Output");
 
     private final File scriptHandle;
     private Globals scriptGlobals;
@@ -101,8 +104,8 @@ public class LuaScript {
             if (STD_GLOBALS.isEmpty()) STD_GLOBALS = Optional.of(JsePlatform.standardGlobals());
 
             Globals scriptGlobals = STD_GLOBALS.get();
-            scriptGlobals.STDOUT = LuaUtil.toPrintStream(ScriptsManager.LOG, Level.INFO);
-            scriptGlobals.STDERR = LuaUtil.toPrintStream(ScriptsManager.LOG, Level.ERROR);
+            scriptGlobals.STDOUT = LuaUtil.toPrintStream(SCRIPT_LOG, Level.INFO);
+            scriptGlobals.STDERR = LuaUtil.toPrintStream(SCRIPT_LOG, Level.ERROR);
 
             loadDefaultAPI(scriptGlobals, mcreator, scriptsManager);
 
@@ -130,7 +133,6 @@ public class LuaScript {
             return;
         }
         LuaValue val = scriptGlobals.get(name);
-        ScriptsManager.LOG.info("Value: " + val.tostring());
         val.call();
     }
 

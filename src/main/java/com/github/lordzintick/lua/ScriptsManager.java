@@ -23,9 +23,6 @@ public class ScriptsManager {
     private final MCreator mcreator;
     private final Workspace workspace;
 
-    private LuaScript runningScript;
-    private Thread scriptThread;
-
     private List<ScriptStopListener> stopListeners = new CopyOnWriteArrayList<>();
     private List<ScriptStartListener> startListeners = new CopyOnWriteArrayList<>();
 
@@ -77,78 +74,30 @@ public class ScriptsManager {
                 JOptionPane.showMessageDialog(mcreator, "\"" + script.name() + "\" has encountered a problem! Details:\n\n" + Throwables.getStackTraceAsString(error), "Script Error", JOptionPane.ERROR_MESSAGE));
     }
 
-    public void stopRunningScript() {
-        if (!isRunningScript()) return;
-
-        stopListeners.forEach(e ->
-                e.onStopScript(new ScriptStopEvent(runningScript, ScriptStopEvent.Phase.PRE)));
-
-        if (scriptThread != null) {
-            scriptThread.interrupt();
-            scriptThread = null;
-        }
-
-        stopListeners.forEach(e ->
-                e.onStopScript(new ScriptStopEvent(runningScript, ScriptStopEvent.Phase.MID)));
-
-        try {
-            if (runningScript != null && runningScript.started) {
-                runningScript.stop();
-            }
-
-            stopListeners.forEach(e ->
-                    e.onStopScript(new ScriptStopEvent(runningScript, ScriptStopEvent.Phase.POST)));
-        } catch (Exception e) {
-            showScriptError(runningScript, e);
-        }
-        runningScript = null;
-    }
-
     public void runScript(LuaScript script) {
         if (!cachedScripts.contains(script)) {
             LOG.warn("Script is not cached!");
-            return;
-        }
-        if (runningScript == script) {
-            LOG.warn("Script is already running!");
             return;
         }
         if (script == null) {
             LOG.warn("Can't run a null script!");
             return;
         }
-        if (runningScript != null) stopRunningScript();
         LOG.info("Running script \"{}\"...", script.name());
 
-        mcreator.getHistoryManager()
-                .checkpoint("Before running lua script " + script.name());
+        // For later
+        //mcreator.getHistoryManager()
+        //        .checkpoint("Before running lua script " + script.name());
 
         ScriptStartEvent ev = new ScriptStartEvent(script);
         startListeners.forEach(l -> l.onStartScript(ev));
 
-        scriptThread = new Thread(() -> {
-            try {
-                LOG.info("Hello from script thread!");
-                script.invoke("start");
-                script.started = true;
-
-                if (!script.has("loop")) stopRunningScript();
-
-                while (scriptThread != null && !scriptThread.isInterrupted()) {
-                    script.invoke("loop");
-                }
-            } catch (Exception e) {
-                LOG.error("Script error: {}", e.getMessage());
-                showScriptError(script, e);
-                stopRunningScript();
-            }
-        });
-        scriptThread.start();
-        runningScript = script;
+        try {
+            script.invoke("run");
+        } catch (Exception e) {
+            showScriptError(script, e);
+        }
     }
-
-    public LuaScript getRunningScript() {return runningScript;}
-    public boolean isRunningScript() {return runningScript != null || scriptThread != null;}
 
     public record ScriptStopEvent(LuaScript script, Phase phase) {
         public enum Phase {
