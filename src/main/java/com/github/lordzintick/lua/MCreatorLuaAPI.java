@@ -12,19 +12,18 @@ import net.mcreator.workspace.elements.ModElement;
 import net.mcreator.workspace.elements.TagElement;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.luaj.vm2.LuaFunction;
-import org.luaj.vm2.LuaString;
-import org.luaj.vm2.LuaTable;
-import org.luaj.vm2.LuaValue;
+import org.luaj.vm2.*;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 public class MCreatorLuaAPI {
@@ -38,6 +37,36 @@ public class MCreatorLuaAPI {
         this.mcreator = mcreator;
         workspace = mcreator.getWorkspace();
         this.scriptsManager = scriptsManager;
+    }
+
+    public LuaValue openInputDialog(String prompt, String title, String type) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            return showPrompt(prompt, title, type);
+        }
+
+        AtomicReference<String> result = new AtomicReference<>();
+        try {
+            SwingUtilities.invokeAndWait(() ->
+                    result.set(JOptionPane.showInputDialog(mcreator, prompt, title, typeFromString(type)))
+            );
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return LuaValue.NIL;
+        } catch (InvocationTargetException e) {
+            throw new RuntimeException("Failed to show input dialog", e.getCause());
+        }
+
+        String value = result.get();
+        return value == null ? LuaValue.NIL : LuaValue.valueOf(value);
+    }
+
+    private LuaValue showPrompt(String prompt, String title, String type) {
+        String value = JOptionPane.showInputDialog(mcreator, prompt, title, typeFromString(type));
+        return value == null ? LuaValue.NIL : LuaValue.valueOf(value);
+    }
+
+    public LuaBoolean hasModElement(String name) {
+        return LuaBoolean.valueOf(workspace.containsModElement(name));
     }
 
     public void runScript(String name, String methodName) {
@@ -74,6 +103,15 @@ public class MCreatorLuaAPI {
         return LuaString.valueOf(elementRef.getName());
     }
 
+    public LuaValue removeElement(String name) {
+        if (!workspace.containsModElement(name)) return LuaValue.NIL;
+        ModElement elem = workspace.getModElementByName(name);
+        if (elem == null) return LuaValue.NIL;
+
+        workspace.removeModElement(elem);
+        return LuaString.valueOf(name);
+    }
+
     public LuaTable editMatching(LuaFunction predicate, LuaValue patch) {
         if (patch.isnil()) return (LuaTable) LuaValue.NIL;
 
@@ -84,14 +122,17 @@ public class MCreatorLuaAPI {
     }
 
     public void showMessage(String message, String type, String title) {
-        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(mcreator, message, title == null ? "Message" : title,
-                switch (type.toLowerCase(Locale.ROOT)) {
-                    case "info", "information" -> JOptionPane.INFORMATION_MESSAGE;
-                    case "warn", "warning" -> JOptionPane.WARNING_MESSAGE;
-                    case "error" -> JOptionPane.ERROR_MESSAGE;
-                    case "question" -> JOptionPane.QUESTION_MESSAGE;
-                    default -> JOptionPane.PLAIN_MESSAGE;
-                }));
+        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(mcreator, message, title == null ? "Message" : title, typeFromString(type)));
+    }
+
+    private int typeFromString(String type) {
+        return switch (type) {
+            case "info", "information" -> JOptionPane.INFORMATION_MESSAGE;
+            case "warn", "warning" -> JOptionPane.WARNING_MESSAGE;
+            case "error" -> JOptionPane.ERROR_MESSAGE;
+            case "question" -> JOptionPane.QUESTION_MESSAGE;
+            default -> JOptionPane.PLAIN_MESSAGE;
+        };
     }
 
     public void info(String msg) {
@@ -114,7 +155,7 @@ public class MCreatorLuaAPI {
             ArrayList<TagElement.Entry> entries = workspace.getTagElements()
                     .computeIfAbsent(tag, _ -> new ArrayList<>());
 
-            LuaUtil.forEach(values, (_, v) -> entries.add(TagElement.Entry.managed(v.checkjstring())));
+            LuaUtil.forEach(values, (_, v) -> entries.add(TagElement.Entry.unmanaged(v.checkjstring())));
         }
         workspace.markDirty();
 

@@ -99,6 +99,7 @@ public final class LuaUtil {
             mutator.accept(element, info);
 
             workspace.getModElementManager().storeModElement(element);
+            workspace.getModElementManager().storeModElementPicture(element);
             workspace.getGenerator().generateElement(element);
 
             updatedNames.set(matchIndex++, LuaValue.valueOf(modElement.getName()));
@@ -153,18 +154,16 @@ public final class LuaUtil {
     }
 
     private static ImageIcon resolveTemplateFile(String template) {
-        String templatePath = template;
-        templatePath = templatePath.endsWith(".png") ? templatePath : templatePath + ".png";
-        templatePath = templatePath.startsWith("/") ? templatePath.substring(1) : templatePath;
+        try {
+            BufferedImage templateImg = FileUtil.getTemplateByName(template);
+            if (templateImg == null) throw new IllegalArgumentException("Template not found: \"" + template + "\"");
 
-        if (ImageMakerTexturesCache.CACHE.isEmpty()) ImageMakerTexturesCache.init();
-
-        ResourcePointer pointer = new ResourcePointer("templates/textures/texturemaker/" + templatePath);
-
-        ImageIcon img = ImageMakerTexturesCache.CACHE.get(pointer);
-        if (img != null) return img;
-
-        throw new IllegalArgumentException("Template image not found: " + template);
+            return new ImageIcon(templateImg);
+        } catch (FileNotFoundException e) {
+            throw new IllegalArgumentException("Template not found: \"" + template + "\"");
+        } catch (IOException e) {
+            throw new RuntimeException("An error occurred when loading template:", e);
+        }
     }
 
     public static BufferedImage cloneArgb(BufferedImage src) {

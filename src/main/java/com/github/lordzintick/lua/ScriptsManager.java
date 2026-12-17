@@ -75,15 +75,10 @@ public class ScriptsManager {
     }
 
     public void runScript(LuaScript script) {
-        if (!cachedScripts.contains(script)) {
-            LOG.warn("Script is not cached!");
-            return;
-        }
-        if (script == null) {
-            LOG.warn("Can't run a null script!");
-            return;
-        }
+        if (!cachedScripts.contains(script)) return;
+        if (script == null) return;
         LOG.info("Running script \"{}\"...", script.name());
+        script.reloadScript(mcreator, this);
 
         // For later
         //mcreator.getHistoryManager()

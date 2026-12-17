@@ -12,6 +12,8 @@ import net.mcreator.ui.workspace.AbstractMainWorkspacePanel;
 import net.mcreator.ui.workspace.AbstractWorkspacePanel;
 import net.mcreator.workspace.Workspace;
 import org.apache.commons.lang3.tuple.Pair;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 import org.fife.ui.rsyntaxtextarea.SyntaxScheme;
@@ -39,6 +41,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
+    private static final Logger LOG = LogManager.getLogger("Lua Scripts Dashboard");
     public final ScriptsManager scriptsManager;
 
     private final JPanel scriptsArea;
@@ -53,14 +56,10 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                                 function run()
                                     -- This is run when the script starts.
                                 end
-                                
-                                function stop()
-                                    -- This is run when the script is stopped by the user.
-                                end
                                 """);
-
         TEMPLATES.put("Empty", "");
-        TEMPLATES.put("Demo: Texture Creation", """
+
+        TEMPLATES.put("Example: Texture Creation", """
                function run()
                    local texName = mcreator:createTexture( -- This function creates a new texture. This returns the name if successful.
                   \s
@@ -90,7 +89,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                    mcreator:showMessage("Added new texture: '" .. texName .. "'", "info", "Texture Creation Complete") -- This shows a dialog box
                end
               \s""");
-        TEMPLATES.put("Demo: Element Creation", """
+        TEMPLATES.put("Example: Element Creation", """
                 function run()
                     local elemName = mcreator:addElement( -- This adds a new element to the workspace. This returns the name of the element if successful.
                         "item", -- This is the type name of the element, such as "item," "block," "livingentity," etc.
@@ -110,7 +109,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                     mcreator:showMessage("Added new element '" .. elemName .. "'", "info", "Mod Element Creation Complete") -- This shows a dialog box
                 end
                \s""");
-        TEMPLATES.put("Demo: Edit Elements", """
+        TEMPLATES.put("Example: Edit Elements", """
                 function run()
                     local changed = mcreator:editMatching( -- This finds all mod elements that meet a certain predicate and edits their values. This returns a list of changed mod elements.
                         function(info) -- This is the predicate function. If this returns true, an element will be edited. If false, the element will be skipped.
@@ -129,43 +128,86 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                     mcreator:showMessage("Modified " .. #changed .. " mod elements.", "info", "Edit Complete") -- This shows a dialog box
                 end
                 """);
+        TEMPLATES.put("Example: Tag Creation", """
+                function run()
+                    local tagID = mcreator:createTag( -- This defines a new tag.
+                    		"items", -- This is the type of tag it is, e.g. "items," "blocks," "entities," etc.
+                    		"mod:cool_ingots", -- This is the identifier for the tag. For mod tags, the "mod:" namespace should be used, not your actual mod ID.
+                    		{
+                			    "CUSTOM:RedIngot", "Items.IRON_INGOT" -- This is a list of elements in the tag. Custom elements are prefixed with CUSTOM:, while vanilla elements use Items. and Blocks. with uppercase underscored names.
+                    		}
+                    	)
+                    mcreator:showMessage("Added new tag: " .. tagID, "info", "Tag Creation Complete") -- This shows a dialog
+                end
+                """);
+        TEMPLATES.put("Example: Input", """
+                function run()
+                    local pattern = mcreator:openInputDialog( -- This opens an input dialog box. It returns the input the user gave.
+                    		"Input the pattern to search for:", -- This is the prompt shown to the user.
+                    		"Rename Elements", -- This is the title of the dialog box.
+                    		"question" -- This is the type of dialog box; one of: "info" (or "information"), "warn" (or "warning"), "error", "question", or "plain," defaulting to "plain." This is the same in the mcreator:showMessage() function.
+                    )
+                    local nameTemplate = mcreator:openInputDialog( -- Here's another example.
+                    		"Input the new name for items; use ${name} for the old name:",
+                    		"Rename Elements",
+                    		"question"
+                    )
+                    if pattern == nil or nameTemplate == nil then return end -- In case they canceled one of them.
+                
+                    -- Here's an example usage that uses mcreator:editMatching() to rename elements.
+                    -- See the Example: Edit Elements template for how this works.
+                
+                    local edited = mcreator:editMatching(
+                		function(info)
+                			return string.find(info.name, pattern, 1, true) ~= nil
+                		end,
+                		function(info)
+                			local newName = nameTemplate:gsub("%${name}", (info.name:gsub("%%", "%%%%")))
+                			return {
+                				name = newName
+                			}
+                		end
+                    )
+                
+                    mcreator:showMessage("Renamed " .. #edited .. " elements.", "Renaming Complete", "info") -- This shows a dialog box.
+                end
+                """);
     }
 
-    public LuaScriptsWorkspacePanel(AbstractMainWorkspacePanel workspacePanel) {
-        super(workspacePanel);
-        scriptsManager = new ScriptsManager(workspacePanel.getMCreator());
+    private final MCreator mcreator;
 
-        JPanel toolbar = new JPanel(new BorderLayout());
-        JPanel leftBar = new JPanel(new FlowLayout());
-        JPanel midBar = new JPanel(new FlowLayout());
-        JPanel rightBar = new JPanel(new FlowLayout());
+    public LuaScriptsWorkspacePanel(MCreator mcreator) {
+        super(mcreator.getWorkspacePanel());
+        this.mcreator = mcreator;
+        scriptsManager = new ScriptsManager(mcreator);
+
+        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
 
         JButton reloadButton = createReloadButton();
-        leftBar.add(reloadButton);
+        toolbar.add(reloadButton);
 
-        leftBar.add(new JSeparator(JSeparator.VERTICAL));
+        toolbar.add(new JSeparator(JSeparator.VERTICAL));
 
         JButton newScriptButton = createNewScriptButton();
-        leftBar.add(newScriptButton);
+        toolbar.add(newScriptButton);
 
         JButton editScriptButton = createEditScriptButton();
-        leftBar.add(editScriptButton);
-
-
-        JButton renameScriptButton = createRenameScriptButton();
-        midBar.add(renameScriptButton);
-
-        JButton deleteScriptButton = createDeleteScriptButton();
-        midBar.add(deleteScriptButton);
+        toolbar.add(editScriptButton);
 
         toolbar.add(new JSeparator(SwingConstants.VERTICAL));
 
-        JButton runScriptButton = createRunScriptButton();
-        midBar.add(runScriptButton);
+        JButton renameScriptButton = createRenameScriptButton();
+        toolbar.add(renameScriptButton);
 
-        toolbar.add(leftBar, BorderLayout.WEST);
-        toolbar.add(midBar, BorderLayout.CENTER);
-        toolbar.add(rightBar, BorderLayout.EAST);
+        JButton deleteScriptButton = createDeleteScriptButton();
+        toolbar.add(deleteScriptButton);
+
+        toolbar.add(new JSeparator(SwingConstants.VERTICAL));
+
+        JButton runScriptButton = createRunScriptButton(selectedScript::get);
+        toolbar.add(runScriptButton);
+
+
         add(toolbar, BorderLayout.NORTH);
 
 
@@ -175,7 +217,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         add(scrollPane, BorderLayout.CENTER);
 
         scriptsManager.reloadScripts();
-        refreshScriptsDisplay(workspacePanel.getMCreator());
+        refreshScriptsDisplay(mcreator);
     }
 
     private @NonNull JButton createReloadButton() {
@@ -188,7 +230,6 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 }
             }
         });
-
         return reloadButton;
     }
 
@@ -198,7 +239,6 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (SwingUtilities.isLeftMouseButton(e) && selectedScript.get() != null) {
-                    MCreator mcreator = workspacePanel.getMCreator();
                     Optional<String> newName = DialogUtil.textField(mcreator, "Rename Script",
                             "Enter the new name for the script:", getScriptNameValidators(mcreator.getWorkspace()));
 
@@ -219,20 +259,20 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (SwingUtilities.isLeftMouseButton(e) && selectedScript.get() != null) {
-                    selectedScript.get().edit(workspacePanel.getMCreator());
+                    selectedScript.get().edit(mcreator);
                 }
             }
         });
         return editScriptButton;
     }
 
-    private @NonNull JButton createRunScriptButton() {
+    private @NonNull JButton createRunScriptButton(Supplier<LuaScript> script) {
         JButton runScriptButton = new JButton("Run Script", UIRES.get("16px.runclient"));
         runScriptButton.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && selectedScript.get() != null) {
-                    scriptsManager.runScript(selectedScript.get());
+                if (SwingUtilities.isLeftMouseButton(e) && script.get() != null) {
+                    scriptsManager.runScript(script.get());
                 }
             }
         });
@@ -249,7 +289,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
 
                     String name = selectedScript.get().name();
 
-                    int choice = JOptionPane.showConfirmDialog(workspacePanel.getMCreator(),
+                    int choice = JOptionPane.showConfirmDialog(mcreator,
                             "Are you sure you would like to delete \"" + name + "\"? This action may not be reversible!",
                             "Confirm Delete", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
 
@@ -277,8 +317,6 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
     }
 
     private @NonNull JButton createNewScriptButton() {
-        MCreator mcreator = workspacePanel.getMCreator();
-
         JButton newScriptButton = new JButton("New Script", UIRES.get("16px.add"));
         newScriptButton.addMouseListener(new MouseAdapter() {
             @Override
@@ -326,6 +364,38 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 current.getDescription().toLowerCase(Locale.ROOT).contains("dark");
     }
 
+    private void applyLuaEditorToolbar(JPanel editorPanel, LuaScript script) {
+        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+
+        JButton reloadButton = new JButton("Reload Script From File", UIRES.get("16px.open"));
+        reloadButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    script.reloadScript(mcreator, scriptsManager);
+                }
+            }
+        });
+        toolbar.add(reloadButton);
+
+        JButton runScriptButton = createRunScriptButton(() -> script);
+        toolbar.add(runScriptButton);
+
+        JLabel lastSavedLabel = new JLabel("");
+        Timer timer = new Timer(250, _ -> {
+            long time = System.currentTimeMillis();
+            Object lastSaved = editorPanel.getClientProperty("lastSaved");
+            if (lastSaved == null) lastSaved = time;
+
+            lastSavedLabel.setText("Last saved: " + ((time - (long) lastSaved) / 1000) + "s ago.");
+        });
+
+        toolbar.add(lastSavedLabel);
+        timer.start();
+
+        editorPanel.add(toolbar, BorderLayout.NORTH);
+    }
+
     public void openLuaEditorTab(MCreator mcreator, LuaScript script) {
         SwingUtilities.invokeLater(() -> {
             JPanel editorPanel = new JPanel(new BorderLayout());
@@ -356,6 +426,8 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                             if (!textArea.getText(caret, 1).equals("}")) {
                                 textArea.insert("}", caret);
                                 textArea.setCaretPosition(caret);
+                            } else {
+                                textArea.setCaretPosition(caret + 1);
                             }
                         } catch (BadLocationException _) {}
                     }
@@ -365,9 +437,12 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
             editorPanel.add(new RTextScrollPane(textArea), BorderLayout.CENTER);
 
             Timer debounce = new Timer(250, _ -> {
+                editorPanel.putClientProperty("lastSaved", System.currentTimeMillis());
+
                 String contents = textArea.getText();
                 script.write(contents);
             });
+            debounce.setRepeats(false);
 
             textArea.getDocument().addDocumentListener(new DocumentListener() {
                 @Override
@@ -390,7 +465,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
 
             String tabID = "edit_lua_script_" + script.trimmedName();
             MCreatorTabs.Tab tab = new MCreatorTabs.Tab(
-                    script.name(), new ImageIcon(FileUtil.getImageResource("img/script.png")),
+                    script.name(), script.getIcon(),
                     editorPanel, tabID, true
             );
 
@@ -411,11 +486,13 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 @Override
                 public void mouseClicked(MouseEvent e) {
                     if (SwingUtilities.isLeftMouseButton(e)) {
+                        LOG.debug("Old selected script: {}", selectedScript.get());
                         if (selectedScript.get() == script) {
                             selectedScript.set(null);
                         } else {
                             selectedScript.set(script);
                         }
+                        LOG.debug("New selected script: {}", selectedScript.get());
                         refreshScriptsDisplay(mcreator);
                     }
                 }
@@ -426,7 +503,10 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         });
 
         if (scriptsManager.getCachedScripts().isEmpty()) {
-            scriptsArea.add(new JLabel("No scripts yet! Click \"New Script\" above to make your first script."));
+            scriptsArea.setLayout(new BorderLayout());
+            scriptsArea.add(new JLabel("No scripts yet! Click \"New Script\" above to make your first script.", SwingConstants.CENTER), BorderLayout.CENTER);
+        } else {
+            scriptsArea.setLayout(new FlowLayout(FlowLayout.LEFT));
         }
 
         scriptsArea.revalidate();

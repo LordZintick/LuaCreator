@@ -1,7 +1,10 @@
 package com.github.lordzintick.util;
 
+import net.mcreator.io.UserFolderManager;
+import net.mcreator.plugin.PluginLoader;
 import net.mcreator.workspace.Workspace;
 
+import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.*;
@@ -73,5 +76,26 @@ public final class FileUtil {
         g2d.dispose();
 
         return new ImageIcon(scaled);
+    }
+
+    private static final String TEMPLATE_DIR = "templates/textures/texturemaker";
+
+    @Nullable
+    public static BufferedImage getTemplateByName(String name) throws IOException {
+        String fileName = name.endsWith(".png") ? name : name + ".png";
+
+        File userTemplate = new File(UserFolderManager.getFileFromUserFolder(TEMPLATE_DIR), fileName);
+        if (userTemplate.isFile()) {
+            return ImageIO.read(userTemplate);
+        }
+
+        String resourcePath = TEMPLATE_DIR + "/" + fileName;
+        try (InputStream in = PluginLoader.INSTANCE.getResourceAsStream(resourcePath)) {
+            if (in != null) {
+                return ImageIO.read(in);
+            }
+        }
+
+        return null;
     }
 }

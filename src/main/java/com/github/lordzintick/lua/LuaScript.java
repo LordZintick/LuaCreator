@@ -24,7 +24,6 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 public class LuaScript {
-    public static Optional<Globals> STD_GLOBALS = Optional.empty();
     private static final Logger SCRIPT_LOG = LogManager.getLogger("Script Output");
 
     private final File scriptHandle;
@@ -65,13 +64,17 @@ public class LuaScript {
         }
     }
 
+    public ImageIcon getIcon() {
+        BufferedImage icon = isErrored ? FileUtil.getImageResource("/img/error_script.png") : FileUtil.getImageResource("/img/script.png");
+        return new ImageIcon(icon);
+    }
+
     public JPanel createDisplay(MCreator mcreator) {
         JPanel panel = new JPanel(new BorderLayout());
 
-        BufferedImage icon = isErrored ? FileUtil.getImageResource("/img/error_script.png") : FileUtil.getImageResource("/img/script.png");
-        JLabel iconLabel = new JLabel(FileUtil.scaleIcon(new ImageIcon(icon), 2.5));
+        JLabel iconLabel = new JLabel(FileUtil.scaleIcon(getIcon(), 2.5));
 
-        JLabel label = new JLabel(trimmedName());
+        JLabel label = new JLabel(trimmedName(), SwingConstants.CENTER);
 
         panel.add(iconLabel, BorderLayout.CENTER);
         panel.add(label, BorderLayout.SOUTH);
@@ -103,9 +106,7 @@ public class LuaScript {
     public void reloadScript(MCreator mcreator, ScriptsManager scriptsManager) {
         isErrored = false;
         try (FileReader reader = new FileReader(scriptHandle)) {
-            if (STD_GLOBALS.isEmpty()) STD_GLOBALS = Optional.of(JsePlatform.standardGlobals());
-
-            Globals scriptGlobals = STD_GLOBALS.get();
+            Globals scriptGlobals = JsePlatform.standardGlobals();
             scriptGlobals.STDOUT = LuaUtil.toPrintStream(SCRIPT_LOG, Level.INFO);
             scriptGlobals.STDERR = LuaUtil.toPrintStream(SCRIPT_LOG, Level.ERROR);
 
@@ -118,7 +119,7 @@ public class LuaScript {
         } catch (IOException e) {
             throw new RuntimeException("Error when parsing lua script:", e);
         } catch (Exception e) {
-            ScriptsManager.showScriptError(mcreator, this, new RuntimeException("An error occurred when parsing script file:", e));
+            ScriptsManager.showScriptError(mcreator, this, new RuntimeException("An error occurred when parsing script file: " + e.getMessage(), e));
             isErrored = true;
         }
     }
