@@ -1,6 +1,8 @@
 package com.github.lordzintick.lua;
 
+import com.github.lordzintick.editor.LuaScriptsWorkspacePanel;
 import com.github.lordzintick.util.FileUtil;
+import com.google.common.base.Supplier;
 import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableList;
 import net.mcreator.ui.MCreator;
@@ -53,12 +55,15 @@ public class ScriptsManager {
                 .findFirst();
     }
 
-    public void reloadScripts() {
+    public void reloadScripts(boolean showDetails, boolean showStatus) {
         File scriptsFolder = FileUtil.getScriptsFolder(workspace);
         if (!scriptsFolder.isDirectory()) return;
+        LuaScriptsWorkspacePanel.setStatus("Reloading scripts...");
+        long startTime = System.currentTimeMillis();
 
         cachedScripts.clear();
 
+        int count = 0;
         for (File scriptFile : scriptsFolder.listFiles()) {
             String name = scriptFile.getName();
             if (name.endsWith(".lua")) {
@@ -66,23 +71,34 @@ public class ScriptsManager {
                 script.reloadScript(mcreator, this);
 
                 cachedScripts.add(script);
+                count++;
             }
         }
+
+        long endTime = System.currentTimeMillis();
+        long duration = endTime - startTime;
+        String msg = "Reload Lua Scripts completed in " + duration + "ms. \n" + count + " scripts loaded.";
+        if (showDetails)
+            JOptionPane.showMessageDialog(mcreator, msg, "Reload Complete", JOptionPane.INFORMATION_MESSAGE);
+
+        if (showStatus) LuaScriptsWorkspacePanel.setStatus(msg);
+        LOG.info(msg);
     }
 
     public List<LuaScript> getCachedScripts() {
         return ImmutableList.copyOf(cachedScripts);
     }
 
-    public void runScript(LuaScript script) {
+    public void runScript(LuaScript script, boolean showDetails) {
         if (!cachedScripts.contains(script)) return;
         if (script == null) return;
         LOG.info("Running script \"{}\"...", script.name());
+        LuaScriptsWorkspacePanel.setStatus("Running \"" + script.name() + "\"...");
+        long startTime = System.currentTimeMillis();
+
         script.reloadScript(mcreator, this);
 
-        // For later
-        //mcreator.getHistoryManager()
-        //        .checkpoint("Before running lua script " + script.name());
+        mcreator.getHistoryManager().importantCheckpoint("luacreator.before_script_run", script.name());
 
         ScriptStartEvent ev = new ScriptStartEvent(script);
         startListeners.forEach(l -> l.onStartScript(ev));
@@ -91,7 +107,18 @@ public class ScriptsManager {
             script.invoke("run");
         } catch (Exception e) {
             showScriptError(mcreator, script, e);
+            LuaScriptsWorkspacePanel.setStatus("");
         }
+
+        long endTime = System.currentTimeMillis();
+        long duration = endTime - startTime;
+        String msg = "Execution of \"" + script.name() + "\" finished in " + duration + "ms.";
+
+        if (showDetails)
+            JOptionPane.showMessageDialog(mcreator, msg, "Script Execution Complete", JOptionPane.INFORMATION_MESSAGE);
+
+        LuaScriptsWorkspacePanel.setStatus(msg);
+        LOG.info(msg);
     }
 
     public record ScriptStopEvent(LuaScript script, Phase phase) {

@@ -1,5 +1,6 @@
 package com.github.lordzintick.editor;
 
+import com.github.lordzintick.LuaCreatorPlugin;
 import com.github.lordzintick.lua.LuaScript;
 import com.github.lordzintick.lua.ScriptsManager;
 import com.github.lordzintick.util.DialogUtil;
@@ -31,6 +32,7 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
@@ -45,11 +47,374 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
     public final ScriptsManager scriptsManager;
 
     private final JPanel scriptsArea;
+    public final JLabel statusLabel;
 
     private String searchTerm = "";
     private final AtomicReference<LuaScript> selectedScript = new AtomicReference<>();
+    private final BufferedImage reloadImg;
 
     private static final Map<String, String> TEMPLATES = new HashMap<>();
+
+    private final MCreator mcreator;
+
+    public LuaScriptsWorkspacePanel(MCreator mcreator) {
+        super(mcreator.getWorkspacePanel());
+        this.mcreator = mcreator;
+        scriptsManager = new ScriptsManager(mcreator);
+
+        reloadImg = FileUtil.getImageResource("/img/reload.png");
+
+        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+
+        JButton reloadButton = createReloadButton();
+        toolbar.add(reloadButton);
+
+        toolbar.add(new JSeparator(JSeparator.VERTICAL));
+
+        JButton newScriptButton = createNewScriptButton();
+        toolbar.add(newScriptButton);
+
+        JButton editScriptButton = createEditScriptButton();
+        toolbar.add(editScriptButton);
+
+        toolbar.add(new JSeparator(SwingConstants.VERTICAL));
+
+        JButton renameScriptButton = createRenameScriptButton();
+        toolbar.add(renameScriptButton);
+
+        JButton deleteScriptButton = createDeleteScriptButton();
+        toolbar.add(deleteScriptButton);
+
+        toolbar.add(new JSeparator(SwingConstants.VERTICAL));
+
+        JButton runScriptButton = createRunScriptButton(selectedScript::get, false);
+        toolbar.add(runScriptButton);
+
+        statusLabel = new JLabel("");
+        toolbar.add(statusLabel);
+
+        add(toolbar, BorderLayout.NORTH);
+
+
+        scriptsArea = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JScrollPane scrollPane = new JScrollPane(scriptsArea);
+
+        add(scrollPane, BorderLayout.CENTER);
+
+        scriptsManager.reloadScripts(false, false);
+        refreshScriptsDisplay(mcreator);
+    }
+
+    private @NonNull JButton createReloadButton() {
+        JButton reloadButton = new JButton("Reload Scripts", new ImageIcon(reloadImg));
+        reloadButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    scriptsManager.reloadScripts(true, true);
+                }
+            }
+        });
+        return reloadButton;
+    }
+
+    public static void setStatus(String status) {
+        if (LuaCreatorPlugin.getWorkspacePanel() == null) return;
+        LuaCreatorPlugin.getWorkspacePanel().statusLabel.setText(status);
+    }
+
+    private @NonNull JButton createRenameScriptButton() {
+        JButton renameScriptButton = new JButton("Rename Script", UIRES.get("16px.edit"));
+        renameScriptButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && selectedScript.get() != null) {
+                    Optional<String> newName = DialogUtil.textField(mcreator, "Rename Script",
+                            "Enter the new name for the script:", getScriptNameValidators(mcreator.getWorkspace()));
+
+                    if (newName.isEmpty()) return;
+
+                    selectedScript.get().rename(newName.get() + ".lua");
+
+                    reloadElements();
+                }
+            }
+        });
+        return renameScriptButton;
+    }
+
+    private @NonNull JButton createEditScriptButton() {
+        JButton editScriptButton = new JButton("Edit Script", UIRES.get("16px.edit"));
+        editScriptButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && selectedScript.get() != null) {
+                    selectedScript.get().edit(mcreator);
+                }
+            }
+        });
+        return editScriptButton;
+    }
+
+    private @NonNull JButton createRunScriptButton(Supplier<LuaScript> script, boolean showDetails) {
+        JButton runScriptButton = new JButton((showDetails ? "Test" : "Run") + " Script", UIRES.get("16px.runclient"));
+        runScriptButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && script.get() != null) {
+                    scriptsManager.runScript(script.get(), showDetails);
+                }
+            }
+        });
+        return runScriptButton;
+    }
+
+    private @NonNull JButton createDeleteScriptButton() {
+        JButton deleteScriptButton = new JButton("Delete Script", UIRES.get("16px.delete"));
+        deleteScriptButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    if (selectedScript.get() == null) return;
+
+                    String name = selectedScript.get().name();
+
+                    int choice = JOptionPane.showConfirmDialog(mcreator,
+                            "Are you sure you would like to delete \"" + name + "\"? This action may not be reversible!",
+                            "Confirm Delete", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+
+                    if (choice == JOptionPane.YES_OPTION) {
+                        if (!selectedScript.get().delete()) {
+                            throw new RuntimeException("Could not delete script!");
+                        }
+
+                        reloadElements();
+                    }
+                }
+            }
+        });
+        return deleteScriptButton;
+    }
+
+    private static java.util.List<Validator> getScriptNameValidators(Workspace workspace) {
+        return java.util.List.of(
+                Validator.notEmpty(),
+                Validator.simple(text -> FileUtil.getScriptsFolder(workspace).listFiles() == null || Arrays.stream(FileUtil.getScriptsFolder(workspace).listFiles())
+                        .map(File::getName).map(n -> n.replace(".lua", ""))
+                        .noneMatch(text::equals), "This script already exists!"),
+                Validator.matches(Pattern.compile("^[a-z0-9_-]+$"), "Value must only contain lowercase alphanumeric characters, underscores, and hyphens")
+        );
+    }
+
+    private @NonNull JButton createNewScriptButton() {
+        JButton newScriptButton = new JButton("New Script", UIRES.get("16px.add"));
+        newScriptButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    Optional<Pair<String, String>> result = DialogUtil.textFieldPlusDropdown(
+                            mcreator, "Create New Lua Script", "Enter the name of the new script and the template to use: ",
+                            TEMPLATES.keySet().stream()
+                                    .sorted(Comparator.naturalOrder())
+                                    .toList(),
+                            getScriptNameValidators(mcreator.getWorkspace()), java.util.List.of());
+
+                    if (result.isEmpty()) return;
+                    String name = result.get().getLeft();
+                    String template = result.get().getRight();
+
+                    File scriptFile = new File(FileUtil.getScriptsFolder(mcreator.getWorkspace()), name + ".lua");
+                    try {
+                        if (!scriptFile.createNewFile()) {
+                            throw new IOException("Could not create new file!");
+                        }
+                    } catch (IOException ex) {
+                        throw new RuntimeException("An error occurred when creating new script: ", ex);
+                    }
+
+                    try (FileWriter writer = new FileWriter(scriptFile)) {
+                        String templateData = TEMPLATES.get(template);
+                        if (templateData == null) return;
+
+                        writer.write(templateData);
+                        reloadElements();
+                    } catch (IOException ex) {
+                        throw new RuntimeException("An error occurred when creating new script: ", ex);
+                    }
+                }
+            }
+        });
+        return newScriptButton;
+    }
+
+    private static boolean hasDarkTheme() {
+        net.mcreator.ui.laf.themes.Theme current = net.mcreator.ui.laf.themes.Theme.current();
+        return current.getID().toLowerCase(Locale.ROOT).contains("dark") ||
+                current.getName().toLowerCase(Locale.ROOT).contains("dark") ||
+                current.getDescription().toLowerCase(Locale.ROOT).contains("dark");
+    }
+
+    private void applyLuaEditorToolbar(JPanel editorPanel, LuaScript script) {
+        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+
+        JButton reloadButton = new JButton("Reload Script From File", new ImageIcon(reloadImg));
+        reloadButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    script.reloadScript(mcreator, scriptsManager);
+                }
+            }
+        });
+        toolbar.add(reloadButton);
+
+        JButton runScriptButton = createRunScriptButton(() -> script, true);
+        toolbar.add(runScriptButton);
+
+        JLabel lastSavedLabel = new JLabel("");
+        Timer timer = new Timer(250, _ -> {
+            long time = System.currentTimeMillis();
+            Object lastSaved = editorPanel.getClientProperty("lastSaved");
+            if (lastSaved == null) {lastSavedLabel.setText(""); return;}
+
+            lastSavedLabel.setText("Last saved: " + ((time - (long) lastSaved) / 1000) + "s ago.");
+        });
+
+        toolbar.add(lastSavedLabel);
+        timer.start();
+
+        editorPanel.add(toolbar, BorderLayout.NORTH);
+    }
+
+    public void openLuaEditorTab(MCreator mcreator, LuaScript script) {
+        SwingUtilities.invokeLater(() -> {
+            JPanel editorPanel = new JPanel(new BorderLayout());
+            editorPanel.setOpaque(false);
+
+            RSyntaxTextArea textArea = new RSyntaxTextArea(24, 80);
+            textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_LUA);
+            textArea.setBracketMatchingEnabled(true);
+            textArea.setCodeFoldingEnabled(true);
+            textArea.setCloseCurlyBraces(true);
+
+            textArea.setText(script.read());
+
+            if (hasDarkTheme()) {
+                try (InputStream in = RSyntaxTextArea.class.getResourceAsStream(
+                        "/org/fife/ui/rsyntaxtextarea/themes/dark.xml")) {
+                    Theme theme = Theme.load(in);
+                    theme.apply(textArea);
+                } catch (IOException _) {}
+            }
+
+            textArea.addKeyListener(new KeyAdapter() {
+                @Override
+                public void keyTyped(KeyEvent e) {
+                    if (e.getKeyChar() == '{') {
+                        int caret = textArea.getCaretPosition();
+                        try {
+                            if (!textArea.getText(caret, 1).equals("}")) {
+                                textArea.insert("}", caret);
+                                textArea.setCaretPosition(caret);
+                            } else {
+                                textArea.setCaretPosition(caret + 1);
+                            }
+                        } catch (BadLocationException _) {}
+                    }
+                }
+            });
+
+            editorPanel.add(new RTextScrollPane(textArea), BorderLayout.CENTER);
+            applyLuaEditorToolbar(editorPanel, script);
+
+            Timer debounce = new Timer(250, _ -> {
+                editorPanel.putClientProperty("lastSaved", System.currentTimeMillis());
+
+                String contents = textArea.getText();
+                script.write(contents);
+            });
+            debounce.setRepeats(false);
+
+            textArea.getDocument().addDocumentListener(new DocumentListener() {
+                @Override
+                public void insertUpdate(DocumentEvent e) {
+                    onTextChanged();
+                }
+
+                @Override
+                public void removeUpdate(DocumentEvent e) {
+                    onTextChanged();
+                }
+
+                @Override
+                public void changedUpdate(DocumentEvent e) {}
+
+                private void onTextChanged() {
+                    debounce.restart();
+                }
+            });
+
+            String tabID = "edit_lua_script_" + script.trimmedName();
+            MCreatorTabs.Tab tab = new MCreatorTabs.Tab(
+                    script.name(), script.getIcon(),
+                    editorPanel, tabID, true
+            );
+
+            if (!mcreator.getTabs().showTab(tab)) {
+                mcreator.getTabs().addTab(tab);
+            }
+        });
+    }
+
+    public void refreshScriptsDisplay(MCreator mcreator) {
+        scriptsArea.removeAll();
+
+        scriptsManager.getCachedScripts().forEach(script -> {
+            if (!script.trimmedName().contains(searchTerm)) return;
+            JPanel display = script.createDisplay(mcreator);
+
+            display.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    if (SwingUtilities.isLeftMouseButton(e)) {
+                        LOG.debug("Old selected script: {}", selectedScript.get());
+                        if (selectedScript.get() == script) {
+                            selectedScript.set(null);
+                        } else {
+                            selectedScript.set(script);
+                        }
+                        LOG.debug("New selected script: {}", selectedScript.get());
+                        refreshScriptsDisplay(mcreator);
+                    }
+                }
+            });
+
+            if (selectedScript.get() == script) display.setBackground(new Color(0.4f, 0.4f, 1));
+            scriptsArea.add(display);
+        });
+
+        if (scriptsManager.getCachedScripts().isEmpty()) {
+            scriptsArea.setLayout(new BorderLayout());
+            scriptsArea.add(new JLabel("No scripts yet! Click \"New Script\" above to make your first script.", SwingConstants.CENTER), BorderLayout.CENTER);
+        } else {
+            scriptsArea.setLayout(new FlowLayout(FlowLayout.LEFT));
+        }
+
+        scriptsArea.revalidate();
+        scriptsArea.repaint();
+    }
+
+    @Override
+    public void reloadElements() {
+        scriptsManager.reloadScripts(false, true);
+        refreshScriptsDisplay(workspacePanel.getMCreator());
+    }
+
+    @Override
+    public void refilterElements() {
+        searchTerm = workspacePanel.getSearchTerm();
+        reloadElements();
+    }
 
     static {
         TEMPLATES.put("Default", """
@@ -172,356 +537,5 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                     mcreator:showMessage("Renamed " .. #edited .. " elements.", "Renaming Complete", "info") -- This shows a dialog box.
                 end
                 """);
-    }
-
-    private final MCreator mcreator;
-
-    public LuaScriptsWorkspacePanel(MCreator mcreator) {
-        super(mcreator.getWorkspacePanel());
-        this.mcreator = mcreator;
-        scriptsManager = new ScriptsManager(mcreator);
-
-        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-
-        JButton reloadButton = createReloadButton();
-        toolbar.add(reloadButton);
-
-        toolbar.add(new JSeparator(JSeparator.VERTICAL));
-
-        JButton newScriptButton = createNewScriptButton();
-        toolbar.add(newScriptButton);
-
-        JButton editScriptButton = createEditScriptButton();
-        toolbar.add(editScriptButton);
-
-        toolbar.add(new JSeparator(SwingConstants.VERTICAL));
-
-        JButton renameScriptButton = createRenameScriptButton();
-        toolbar.add(renameScriptButton);
-
-        JButton deleteScriptButton = createDeleteScriptButton();
-        toolbar.add(deleteScriptButton);
-
-        toolbar.add(new JSeparator(SwingConstants.VERTICAL));
-
-        JButton runScriptButton = createRunScriptButton(selectedScript::get);
-        toolbar.add(runScriptButton);
-
-
-        add(toolbar, BorderLayout.NORTH);
-
-
-        scriptsArea = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        JScrollPane scrollPane = new JScrollPane(scriptsArea);
-
-        add(scrollPane, BorderLayout.CENTER);
-
-        scriptsManager.reloadScripts();
-        refreshScriptsDisplay(mcreator);
-    }
-
-    private @NonNull JButton createReloadButton() {
-        JButton reloadButton = new JButton("Reload Scripts", UIRES.get("16px.open"));
-        reloadButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e)) {
-                    scriptsManager.reloadScripts();
-                }
-            }
-        });
-        return reloadButton;
-    }
-
-    private @NonNull JButton createRenameScriptButton() {
-        JButton renameScriptButton = new JButton("Rename Script", UIRES.get("16px.edit"));
-        renameScriptButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && selectedScript.get() != null) {
-                    Optional<String> newName = DialogUtil.textField(mcreator, "Rename Script",
-                            "Enter the new name for the script:", getScriptNameValidators(mcreator.getWorkspace()));
-
-                    if (newName.isEmpty()) return;
-
-                    selectedScript.get().rename(newName.get() + ".lua");
-
-                    reloadElements();
-                }
-            }
-        });
-        return renameScriptButton;
-    }
-
-    private @NonNull JButton createEditScriptButton() {
-        JButton editScriptButton = new JButton("Edit Script", UIRES.get("16px.edit"));
-        editScriptButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && selectedScript.get() != null) {
-                    selectedScript.get().edit(mcreator);
-                }
-            }
-        });
-        return editScriptButton;
-    }
-
-    private @NonNull JButton createRunScriptButton(Supplier<LuaScript> script) {
-        JButton runScriptButton = new JButton("Run Script", UIRES.get("16px.runclient"));
-        runScriptButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && script.get() != null) {
-                    scriptsManager.runScript(script.get());
-                }
-            }
-        });
-        return runScriptButton;
-    }
-
-    private @NonNull JButton createDeleteScriptButton() {
-        JButton deleteScriptButton = new JButton("Delete Script", UIRES.get("16px.delete"));
-        deleteScriptButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e)) {
-                    if (selectedScript.get() == null) return;
-
-                    String name = selectedScript.get().name();
-
-                    int choice = JOptionPane.showConfirmDialog(mcreator,
-                            "Are you sure you would like to delete \"" + name + "\"? This action may not be reversible!",
-                            "Confirm Delete", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-
-                    if (choice == JOptionPane.YES_OPTION) {
-                        if (!selectedScript.get().delete()) {
-                            throw new RuntimeException("Could not delete script!");
-                        }
-
-                        reloadElements();
-                    }
-                }
-            }
-        });
-        return deleteScriptButton;
-    }
-
-    private static java.util.List<Validator> getScriptNameValidators(Workspace workspace) {
-        return java.util.List.of(
-                Validator.notEmpty(),
-                Validator.simple(text -> FileUtil.getScriptsFolder(workspace).listFiles() == null || Arrays.stream(FileUtil.getScriptsFolder(workspace).listFiles())
-                        .map(File::getName).map(n -> n.replace(".lua", ""))
-                        .noneMatch(text::equals), "This script already exists!"),
-                Validator.matches(Pattern.compile("^[a-z0-9_-]+$"), "Value must only contain lowercase alphanumeric characters, underscores, and hyphens")
-        );
-    }
-
-    private @NonNull JButton createNewScriptButton() {
-        JButton newScriptButton = new JButton("New Script", UIRES.get("16px.add"));
-        newScriptButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e)) {
-                    Optional<Pair<String, String>> result = DialogUtil.textFieldPlusDropdown(
-                            mcreator, "Create New Lua Script", "Enter the name of the new script and the template to use: ",
-                            TEMPLATES.keySet().stream()
-                                    .sorted(Comparator.naturalOrder())
-                                    .toList(),
-                            getScriptNameValidators(mcreator.getWorkspace()), java.util.List.of());
-
-                    if (result.isEmpty()) return;
-                    String name = result.get().getLeft();
-                    String template = result.get().getRight();
-
-                    File scriptFile = new File(FileUtil.getScriptsFolder(mcreator.getWorkspace()), name + ".lua");
-                    try {
-                        if (!scriptFile.createNewFile()) {
-                            throw new IOException("Could not create new file!");
-                        }
-                    } catch (IOException ex) {
-                        throw new RuntimeException("An error occurred when creating new script: ", ex);
-                    }
-
-                    try (FileWriter writer = new FileWriter(scriptFile)) {
-                        String templateData = TEMPLATES.get(template);
-                        if (templateData == null) return;
-
-                        writer.write(templateData);
-                        reloadElements();
-                    } catch (IOException ex) {
-                        throw new RuntimeException("An error occurred when creating new script: ", ex);
-                    }
-                }
-            }
-        });
-        return newScriptButton;
-    }
-
-    private static boolean hasDarkTheme() {
-        net.mcreator.ui.laf.themes.Theme current = net.mcreator.ui.laf.themes.Theme.current();
-        return current.getID().toLowerCase(Locale.ROOT).contains("dark") ||
-                current.getName().toLowerCase(Locale.ROOT).contains("dark") ||
-                current.getDescription().toLowerCase(Locale.ROOT).contains("dark");
-    }
-
-    private void applyLuaEditorToolbar(JPanel editorPanel, LuaScript script) {
-        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-
-        JButton reloadButton = new JButton("Reload Script From File", UIRES.get("16px.open"));
-        reloadButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e)) {
-                    script.reloadScript(mcreator, scriptsManager);
-                }
-            }
-        });
-        toolbar.add(reloadButton);
-
-        JButton runScriptButton = createRunScriptButton(() -> script);
-        toolbar.add(runScriptButton);
-
-        JLabel lastSavedLabel = new JLabel("");
-        Timer timer = new Timer(250, _ -> {
-            long time = System.currentTimeMillis();
-            Object lastSaved = editorPanel.getClientProperty("lastSaved");
-            if (lastSaved == null) lastSaved = time;
-
-            lastSavedLabel.setText("Last saved: " + ((time - (long) lastSaved) / 1000) + "s ago.");
-        });
-
-        toolbar.add(lastSavedLabel);
-        timer.start();
-
-        editorPanel.add(toolbar, BorderLayout.NORTH);
-    }
-
-    public void openLuaEditorTab(MCreator mcreator, LuaScript script) {
-        SwingUtilities.invokeLater(() -> {
-            JPanel editorPanel = new JPanel(new BorderLayout());
-            editorPanel.setOpaque(false);
-
-            RSyntaxTextArea textArea = new RSyntaxTextArea(24, 80);
-            textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_LUA);
-            textArea.setBracketMatchingEnabled(true);
-            textArea.setCodeFoldingEnabled(true);
-            textArea.setCloseCurlyBraces(true);
-
-            textArea.setText(script.read());
-
-            if (hasDarkTheme()) {
-                try (InputStream in = RSyntaxTextArea.class.getResourceAsStream(
-                        "/org/fife/ui/rsyntaxtextarea/themes/dark.xml")) {
-                    Theme theme = Theme.load(in);
-                    theme.apply(textArea);
-                } catch (IOException _) {}
-            }
-
-            textArea.addKeyListener(new KeyAdapter() {
-                @Override
-                public void keyTyped(KeyEvent e) {
-                    if (e.getKeyChar() == '{') {
-                        int caret = textArea.getCaretPosition();
-                        try {
-                            if (!textArea.getText(caret, 1).equals("}")) {
-                                textArea.insert("}", caret);
-                                textArea.setCaretPosition(caret);
-                            } else {
-                                textArea.setCaretPosition(caret + 1);
-                            }
-                        } catch (BadLocationException _) {}
-                    }
-                }
-            });
-
-            editorPanel.add(new RTextScrollPane(textArea), BorderLayout.CENTER);
-
-            Timer debounce = new Timer(250, _ -> {
-                editorPanel.putClientProperty("lastSaved", System.currentTimeMillis());
-
-                String contents = textArea.getText();
-                script.write(contents);
-            });
-            debounce.setRepeats(false);
-
-            textArea.getDocument().addDocumentListener(new DocumentListener() {
-                @Override
-                public void insertUpdate(DocumentEvent e) {
-                    onTextChanged();
-                }
-
-                @Override
-                public void removeUpdate(DocumentEvent e) {
-                    onTextChanged();
-                }
-
-                @Override
-                public void changedUpdate(DocumentEvent e) {}
-
-                private void onTextChanged() {
-                    debounce.restart();
-                }
-            });
-
-            String tabID = "edit_lua_script_" + script.trimmedName();
-            MCreatorTabs.Tab tab = new MCreatorTabs.Tab(
-                    script.name(), script.getIcon(),
-                    editorPanel, tabID, true
-            );
-
-            if (!mcreator.getTabs().showTab(tab)) {
-                mcreator.getTabs().addTab(tab);
-            }
-        });
-    }
-
-    public void refreshScriptsDisplay(MCreator mcreator) {
-        scriptsArea.removeAll();
-
-        scriptsManager.getCachedScripts().forEach(script -> {
-            if (!script.trimmedName().contains(searchTerm)) return;
-            JPanel display = script.createDisplay(mcreator);
-
-            display.addMouseListener(new MouseAdapter() {
-                @Override
-                public void mouseClicked(MouseEvent e) {
-                    if (SwingUtilities.isLeftMouseButton(e)) {
-                        LOG.debug("Old selected script: {}", selectedScript.get());
-                        if (selectedScript.get() == script) {
-                            selectedScript.set(null);
-                        } else {
-                            selectedScript.set(script);
-                        }
-                        LOG.debug("New selected script: {}", selectedScript.get());
-                        refreshScriptsDisplay(mcreator);
-                    }
-                }
-            });
-
-            if (selectedScript.get() == script) display.setBackground(new Color(0.4f, 0.4f, 1));
-            scriptsArea.add(display);
-        });
-
-        if (scriptsManager.getCachedScripts().isEmpty()) {
-            scriptsArea.setLayout(new BorderLayout());
-            scriptsArea.add(new JLabel("No scripts yet! Click \"New Script\" above to make your first script.", SwingConstants.CENTER), BorderLayout.CENTER);
-        } else {
-            scriptsArea.setLayout(new FlowLayout(FlowLayout.LEFT));
-        }
-
-        scriptsArea.revalidate();
-        scriptsArea.repaint();
-    }
-
-    @Override
-    public void reloadElements() {
-        scriptsManager.reloadScripts();
-        refreshScriptsDisplay(workspacePanel.getMCreator());
-    }
-
-    @Override
-    public void refilterElements() {
-        searchTerm = workspacePanel.getSearchTerm();
-        reloadElements();
     }
 }
