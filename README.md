@@ -1,36 +1,8 @@
-# Demo MCreator Java plugin
+# LuaCreator - Lua Scripting in MCreator!
+LuaCreator is a powerful utility plugin that allows modders to write scripts in Lua to automate tasks in their workspaces. Scripts can create new elements, define new tags, paint new textures, edit existing mod elements, and more, and allow you to dynamically modify your workspace and automate tasks.
 
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/MCreatpr/net.mcreator.demojavaplugin.DemoJavaPlugin/blob/master/LICENSE)
+To get started, create a new script with one of the Example templates. These templates detail how the main API functions work and are a good place to learn how LuaCreator works.
 
-This repository demonstrates a basic MCreator Java plugin structure. 
-Java plugins only work with MCreator 2022.2 or newer.
+This plugin is completely drop-in, and can be added to or removed from any workspace without causing any errors. The scripts can also be edited externally, but make sure to click the "Reload Scripts" button so it reflects your changes. Scripts are stored in the "/.luacreator/scripts" folder within your workspace.
 
-# Setup
-
-In order for the plugin to work, make a new file called `gradle.properties` with the following contents:
-
-```
-mcreator_path=<path to MCreator core Gradle project directory>
-```
-
-# Running MCreator with the plugin
-
-This demo plugin comes with some Gradle tasks to help you with the development of your plugin. 
-
-* `runMCreatorWithPlugin`: Run MCreator with the plugin loaded
-
-There is also IntelliJ IDEA run configuration for this task provided in the repository.
-
-**Make sure to enable Java plugins in MCreator preferences, or the plugin will not be loaded.**
-
-# Testing
-
-We highly recommend to test your plugin by running MCreator's tests with your plugin loaded.
-
-This Gradle project does this for you, you just need to run the `test` task.
-
-There is also IntelliJ IDEA run configuration for this task provided in the repository.
-
-# Exporting
-
-To export the plugin, run `jar` task and find the plugin zip file in `build/libs`.
+**Extremely Important!** The scripts are provided with the same API that normal scripts executed by the native Lua parser/compiler can use! This includes system-access operations that could cause unwanted things to happen to your computer. I am not responsible for any issues that arise from scripts run from my plugin; it is your responsibility to verify that scripts are from a reputable source and do not contain malicious code. **You have been warned!**
