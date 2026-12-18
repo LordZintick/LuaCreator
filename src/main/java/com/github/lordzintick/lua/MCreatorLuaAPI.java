@@ -163,9 +163,7 @@ public class MCreatorLuaAPI {
 
             if (!override.isnil() && override.checkboolean()) {
                 workspace.removeModElement(existing);
-            } else {
-                throw new IllegalArgumentException("Mod element \"" + name + "\" already exists!");
-            }
+            } else throw new IllegalArgumentException("Mod element \"" + name + "\" already exists!");
         }
 
         ModElementType<?> type = LuaUtil.resolveType(typeName);
@@ -193,8 +191,20 @@ public class MCreatorLuaAPI {
         return LuaString.valueOf(name);
     }
 
-    public LuaTable editMatching(LuaFunction predicate, LuaValue patch) {
-        if (patch.isnil()) return (LuaTable) LuaValue.NIL;
+    public LuaValue removeMatching(LuaFunction predicate) {
+        if (predicate.isnil()) return LuaValue.NIL;
+
+        return LuaUtil.removeMatching(mcreator, predicate);
+    }
+
+    public LuaValue getMatching(LuaFunction predicate) {
+        if (predicate.isnil()) return LuaValue.NIL;
+
+        return LuaUtil.getMatching(mcreator, predicate);
+    }
+
+    public LuaValue editMatching(LuaFunction predicate, LuaValue patch) {
+        if (patch.isnil()) return LuaValue.NIL;
 
         return LuaUtil.mutateMatching(mcreator, predicate, (element, info) -> {
             LuaValue patchTable = patch.istable() ? patch : patch.call(info);
@@ -202,7 +212,7 @@ public class MCreatorLuaAPI {
         });
     }
 
-    public void showMessage(String message, String type, String title) {
+    public void showMessage(String message, String title, String type) {
         SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(mcreator, message, title == null ? "Message" : title, typeFromString(type)));
     }
 

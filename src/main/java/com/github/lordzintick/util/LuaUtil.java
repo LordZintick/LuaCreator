@@ -36,9 +36,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BiConsumer;
-import java.util.function.Function;
-import java.util.function.IntFunction;
+import java.util.function.*;
 
 public final class LuaUtil {
     private LuaUtil() {}
@@ -81,9 +79,15 @@ public final class LuaUtil {
         return new PrintStream(out, true, StandardCharsets.UTF_8);
     }
 
-    public static LuaTable mutateMatching(MCreator mcreator, LuaFunction predicate, BiConsumer<GeneratableElement, LuaTable> mutator) {
-        Workspace workspace = mcreator.getWorkspace();
-        LuaTable updatedNames = new LuaTable();
+    public static LuaTable getModElementInfo(ModElement modElement, GeneratableElement element) {
+        LuaTable info = toLuaTable(element);
+        info.set("_elementName", LuaValue.valueOf(modElement.getName()));
+        info.set("_elementType", LuaValue.valueOf(modElement.getType().getRegistryName()));
+        return info;
+    }
+
+    public static LuaTable forEachModElement(Workspace workspace, BiFunction<ModElement, GeneratableElement, Boolean> predicate) {
+        LuaTable matchTable = new LuaTable();
         int matchIndex = 1;
 
         List<ModElement> snapshot = new ArrayList<>(workspace.getModElements());
@@ -92,30 +96,67 @@ public final class LuaUtil {
             GeneratableElement element = modElement.getGeneratableElement();
             if (element == null) continue;
 
-            LuaTable info = toLuaTable(element);
-            info.set("_elementName", LuaValue.valueOf(modElement.getName()));
-            info.set("_elementType", LuaValue.valueOf(modElement.getType().getRegistryName()));
-
-            if (!predicate.call(info).toboolean() || modElement.isCodeLocked()) continue;
-
-            mutator.accept(element, info);
-
-            workspace.getModElementManager().storeModElement(element);
-            workspace.getModElementManager().storeModElementPicture(element);
-            workspace.getGenerator().generateElement(element);
-
-            updatedNames.set(matchIndex++, LuaValue.valueOf(modElement.getName()));
+            if (!predicate.apply(modElement, element)) continue;
+            matchTable.set(matchIndex++, modElement.getName());
         }
 
-        if (matchIndex > 1) {
+        return matchTable;
+    }
+
+    public static LuaTable removeMatching(MCreator mcreator, LuaFunction predicate) {
+        Workspace workspace = mcreator.getWorkspace();
+        LuaTable removed = forEachModElement(workspace, (mel, gel) -> {
+            LuaTable info = getModElementInfo(mel, gel);
+            boolean remove = predicate.call(info).checkboolean();
+            if (remove) {
+                workspace.removeModElement(mel);
+            }
+
+            return remove;
+        });
+
+        if (removed.length() > 0) {
             workspace.markDirty();
             SwingUtilities.invokeLater(mcreator::reloadWorkspaceTabContents);
         }
 
-        return updatedNames;
+        return removed;
+    }
+
+    public static LuaTable getMatching(MCreator mcreator, LuaFunction predicate) {
+        return forEachModElement(mcreator.getWorkspace(), (mel, gel) -> {
+            LuaTable info = getModElementInfo(mel, gel);
+            return predicate.call(info).checkboolean();
+        });
+    }
+
+    public static LuaTable mutateMatching(MCreator mcreator, LuaFunction predicate, BiConsumer<GeneratableElement, LuaTable> mutator) {
+        Workspace workspace = mcreator.getWorkspace();
+        LuaTable updated = forEachModElement(workspace, (mel, gel) -> {
+            LuaTable info = getModElementInfo(mel, gel);
+            boolean mutate = predicate.call(info).checkboolean() && !mel.isCodeLocked();
+            if (mutate) {
+                mutator.accept(gel, info);
+
+                workspace.getModElementManager().storeModElement(gel);
+                workspace.getModElementManager().storeModElementPicture(gel);
+                workspace.getGenerator().generateElement(gel);
+            }
+
+            return mutate;
+        });
+
+        if (updated.length() > 0) {
+            workspace.markDirty();
+            SwingUtilities.invokeLater(mcreator::reloadWorkspaceTabContents);
+        }
+
+        return updated;
     }
 
     public static void forEach(LuaTable table, BiConsumer<LuaValue, LuaValue> consumer) {
+        if (table.isnil()) return;
+
         LuaValue k = LuaValue.NIL;
         while (true) {
             Varargs n = table.next(k);
