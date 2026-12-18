@@ -115,6 +115,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 }
             }
         });
+        reloadButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return reloadButton;
     }
 
@@ -140,6 +141,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 }
             }
         });
+        renameScriptButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return renameScriptButton;
     }
 
@@ -153,6 +155,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 }
             }
         });
+        editScriptButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return editScriptButton;
     }
 
@@ -166,6 +169,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 }
             }
         });
+        runScriptButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return runScriptButton;
     }
 
@@ -193,6 +197,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 }
             }
         });
+        deleteScriptButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return deleteScriptButton;
     }
 
@@ -244,40 +249,31 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 }
             }
         });
+        newScriptButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return newScriptButton;
-    }
-
-    private static boolean hasDarkTheme() {
-        net.mcreator.ui.laf.themes.Theme current = net.mcreator.ui.laf.themes.Theme.current();
-        return current.getID().toLowerCase(Locale.ROOT).contains("dark") ||
-                current.getName().toLowerCase(Locale.ROOT).contains("dark") ||
-                current.getDescription().toLowerCase(Locale.ROOT).contains("dark");
     }
 
     private void applyLuaEditorToolbar(JPanel editorPanel, LuaScript script) {
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-
-        JButton reloadButton = new JButton("Reload Script From File", new ImageIcon(reloadImg));
-        reloadButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e)) {
-                    script.reloadScript(mcreator, scriptsManager);
-                }
-            }
-        });
-        toolbar.add(reloadButton);
-
-        JButton runScriptButton = createRunScriptButton(() -> script, true);
-        toolbar.add(runScriptButton);
+        AtomicReference<LuaScript> scriptRef = new AtomicReference<>(script);
 
         JLabel lastSavedLabel = new JLabel("");
-        Timer timer = new Timer(250, _ -> {
+        JButton reloadButton = createReloadButton(scriptRef, lastSavedLabel);
+        toolbar.add(reloadButton);
+
+        JButton runScriptButton = createRunScriptButton(scriptRef::get, true);
+        toolbar.add(runScriptButton);
+
+        Timer timer = new Timer(100, _ -> {
             long time = System.currentTimeMillis();
             Object lastSaved = editorPanel.getClientProperty("lastSaved");
-            if (lastSaved == null) {lastSavedLabel.setText(""); return;}
+            if (lastSaved == null) return;
+            double diff = ((double) (time - (long) lastSaved) / 1000);
 
-            lastSavedLabel.setText("Last saved: " + ((time - (long) lastSaved) / 1000) + "s ago.");
+            Object reloadTime = lastSavedLabel.getClientProperty("reload_time");
+            if (diff > 0.5 && reloadTime != null && (System.currentTimeMillis() - (long) reloadTime) < 2000) return;
+
+            lastSavedLabel.setText("Last saved: " + String.format("%.1f", diff) + "s ago.");
         });
 
         toolbar.add(lastSavedLabel);
@@ -286,44 +282,29 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         editorPanel.add(toolbar, BorderLayout.NORTH);
     }
 
+    private @NonNull JButton createReloadButton(AtomicReference<LuaScript> scriptRef, JLabel lastSavedLabel) {
+        JButton reloadButton = new JButton("Reload Script From File", new ImageIcon(reloadImg));
+        reloadButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    long time = scriptRef.get().reloadScript(mcreator, scriptsManager);
+                    scriptRef.set(scriptsManager.getScript(scriptRef.get().name()).get());
+                    lastSavedLabel.setText("Reload complete in " + time + "ms.");
+                    lastSavedLabel.putClientProperty("reload_time", System.currentTimeMillis());
+                }
+            }
+        });
+        reloadButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return reloadButton;
+    }
+
     public void openLuaEditorTab(MCreator mcreator, LuaScript script) {
         SwingUtilities.invokeLater(() -> {
             JPanel editorPanel = new JPanel(new BorderLayout());
             editorPanel.setOpaque(false);
 
-            RSyntaxTextArea textArea = new RSyntaxTextArea(24, 80);
-            textArea.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_LUA);
-            textArea.setBracketMatchingEnabled(true);
-            textArea.setCodeFoldingEnabled(true);
-            textArea.setCloseCurlyBraces(true);
-
-            textArea.setText(script.read());
-
-            if (hasDarkTheme()) {
-                try (InputStream in = RSyntaxTextArea.class.getResourceAsStream(
-                        "/org/fife/ui/rsyntaxtextarea/themes/dark.xml")) {
-                    Theme theme = Theme.load(in);
-                    theme.apply(textArea);
-                } catch (IOException _) {}
-            }
-
-            textArea.addKeyListener(new KeyAdapter() {
-                @Override
-                public void keyTyped(KeyEvent e) {
-                    if (e.getKeyChar() == '{') {
-                        int caret = textArea.getCaretPosition();
-                        try {
-                            if (!textArea.getText(caret, 1).equals("}")) {
-                                textArea.insert("}", caret);
-                                textArea.setCaretPosition(caret);
-                            } else {
-                                textArea.setCaretPosition(caret + 1);
-                            }
-                        } catch (BadLocationException _) {}
-                    }
-                }
-            });
-
+            LuaScriptEditor textArea = new LuaScriptEditor(script);
             editorPanel.add(new RTextScrollPane(textArea), BorderLayout.CENTER);
             applyLuaEditorToolbar(editorPanel, script);
 
@@ -509,13 +490,11 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                 function run()
                     local pattern = mcreator:openInputDialog( -- This opens an input dialog box. It returns the input the user gave.
                     		"Input the pattern to search for:", -- This is the prompt shown to the user.
-                    		"Rename Elements", -- This is the title of the dialog box.
-                    		"question" -- This is the type of dialog box; one of: "info" (or "information"), "warn" (or "warning"), "error", "question", or "plain," defaulting to "plain." This is the same in the mcreator:showMessage() function.
+                    		"Rename Elements" -- This is the title of the dialog box.
                     )
                     local nameTemplate = mcreator:openInputDialog( -- Here's another example.
                     		"Input the new name for items; use ${name} for the old name:",
-                    		"Rename Elements",
-                    		"question"
+                    		"Rename Elements"
                     )
                     if pattern == nil or nameTemplate == nil then return end -- In case they canceled one of them.
                 
@@ -535,6 +514,222 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
                     )
                 
                     mcreator:showMessage("Renamed " .. #edited .. " elements.", "Renaming Complete", "info") -- This shows a dialog box.
+                end
+                """);
+        TEMPLATES.put("Example: Complex Input", """
+                function run()
+                       local results = mcreator:openComplexInputDialog( -- This opens a custom input dialog.
+                       		"Complex Input Demo", -- This is the title of the window.
+                       		{ -- This is a table of elements
+                       			{ -- Input elements can be defined as subtables
+                       				type = "label", -- All elements require a "type" field for their type. Types are listed below.
+                       				text = "This is an example of complex input dialogs!" -- Other fields are defined based on the type.
+                       			},
+                       			"", -- This creates a line break.
+                       			"text_input" -- Some types don't require other parameters and can just be defined as a string.
+                
+                       			-- There are many types of UI elements you can use:
+                       			-- An empty string or invalid type creates a separator.
+                       			-- "label" makes a text label. "text" defines the text shown.
+                       			-- "text_input" makes a text input field. "text" (optional) defines the starting text.
+                       			-- "number" makes a number selector spinner box.\s
+                       			--   -  "min" (optional) defines the minimum value.
+                       			--   -  "max" (optional) defines the maximum value.
+                       			--   -  "value" (optional) defines the starting value.
+                       			--   -  "step" (optional) defines the step amount.
+                       			-- "creative_tabs" makes a creative tab list selector.
+                       			-- "item" or "block" makes a item/block selector, respectively.
+                       			-- More will be added in the future, so this is just a few of the input types.
+                       		}
+                       )
+                       if #results == 0 then return end -- If the user pressed cancel or closed the dialog, results is empty, but it is never nil.
+                
+                   	-- The function returns a list of all values input by the user, skipping labels and separators.
+                   	mcreator:showMessage("You inputted: " .. results[1], "Complex Input Demo", "info") -- This shows a dialog.
+                   end
+                """);
+        TEMPLATES.put("Demo: Tool Pack Creator", """
+                -- DEMO PROGRAM: Tool Pack Generator
+                -- DESCRIPTION: A demo program for LuaCreator that creates a tool pack, exactly like the native tool.
+                -- AUTHOR: LordZintick
+                
+                -- Prompts the user for all the input.
+                local function prompt()
+                	return mcreator:openComplexInputDialog("Tool Pack Maker", {
+                		{type = "label", text = "Tool Pack Name: "},
+                		"text_input", "",
+                		{type = "label", text = "Base Item: "},
+                		"item", "",
+                		{type = "label", text = "Tool Pack Color: "},
+                		"color", "",
+                		{type = "label", text = "Tool Pack Power: "},
+                		{type = "number", value = 1, step = 0.1}, "",
+                		{type = "label", text = "Tool Creative Tabs: "},
+                		"creative_tabs"
+                	})
+                end
+                
+                -- Creates a new tool texture.
+                local function makeTexture(color, head, id)
+                	return mcreator:createTexture("item", id, {
+                		layers = {
+                			{
+                				template = "stick"
+                			},\s
+                			{
+                				template = "tool_" .. head,
+                				color = color
+                			}
+                		}
+                	})
+                end
+                
+                -- Retrieves a list of strings for the items in the recipe of a certain tool type and their locations.
+                local function getRecipeForTool(type, material)
+                	local normalized = string.lower(type)
+                	if normalized == "pickaxe" then
+                		return {
+                			material, material, material,
+                			"", "Items.STICK", "",
+                			"", "Items.STICK", ""
+                		}
+                	end
+                
+                	if normalized == "axe" then
+                		return {
+                			material, material, "",
+                			material, "Items.STICK", "",
+                			"", "Items.STICK", ""
+                		}
+                	end
+                
+                	if normalized == "shovel" then
+                		return {
+                			"", material, "",
+                			"", "Items.STICK", "",
+                			"", "Items.STICK", ""
+                		}
+                	end
+                
+                	if normalized == "sword" then
+                		return {
+                			"", material, "",
+                			"", material, "",
+                			"", "Items.STICK", ""
+                		}
+                	end
+                
+                	if normalized == "hoe" then
+                		return {
+                			material, material, "",
+                			"", "Items.STICK", "",
+                			"", "Items.STICK", ""
+                		}
+                	end
+                end
+                
+                -- Creates a new tool recipe by tool type.
+                local function makeRecipe(name, type, material)
+                	local elemName = string.gsub(name, " ", "") .. type .. "Recipe"
+                
+                	return mcreator:addElement("recipe", elemName, {
+                		override = true,
+                
+                		recipeType = "Crafting",
+                		group = string.lower(name),
+                		unlockingItems = {material},
+                		craftingBookCategory = "EQUIPMENT",
+                		recipeSlots = getRecipeForTool(type, material),
+                		recipeReturnStack = "CUSTOM:" .. string.gsub(name, " ", "") .. type
+                	})
+                end
+                
+                -- Tables of attack damage and speed values for different tool types.
+                local attackDamage = {
+                	pickaxe = 4,
+                	axe = 9,
+                	shovel = 2.25,
+                	hoe = 1,
+                	sword = 6
+                }
+                local attackSpeed = {
+                	pickaxe = 1.2,
+                	axe = 0.9,
+                	shovel = 1,
+                	hoe = 3,
+                	sword = 1.6
+                }
+                
+                -- Creates a new tool by type.
+                local function makeTool(name, id, type, power, tabs)
+                	local normalizedType = string.lower(type)
+                	local elemName = string.gsub(name, " ", "") .. type
+                	local dmg = attackDamage[normalizedType]
+                	local speed = attackSpeed[normalizedType]
+                	local toolType = type
+                	if toolType == "Shovel" then toolType = "Spade" end
+                
+                	return mcreator:addElement("tool", elemName, {
+                		override = true,
+                
+                		name = name .. " " .. type,
+                		toolType = toolType,
+                		texture = id .. "_" .. normalizedType,
+                		creativeTabs = tabs,
+                
+                		efficiency = power * 6,
+                		attackSpeed = speed,
+                		damageVsEntity = dmg,
+                		usageCount = power * 250,
+                		blockDropsTier = "IRON"
+                	})
+                end
+                
+                -- The entrypoint of the program.
+                function run()
+                	-- Prompt the user
+                    	local config = prompt()
+                    	-- Verify that all input was entered before continuing.
+                	if #config < 4 then return end
+                
+                	-- Retrieve config entries.
+                	local name = config[1]
+                	local base = config[2]
+                	local color = config[3]
+                	local power = config[4]
+                	local tabs = config[5]
+                	-- Create the lowercase ID with spaces replaced by underscores.
+                	local id = string.gsub(string.lower(name), " ", "_")
+                
+                	-- First, make the textures.
+                	local textures = {
+                		makeTexture(color, "pickaxe", id .. "_pickaxe"),
+                		makeTexture(color, "axe", id .. "_axe"),
+                		makeTexture(color, "shovel_top", id .. "_shovel"),
+                		makeTexture(color, "hoe", id .. "_hoe"),
+                		makeTexture(color, "sword", id .. "_sword")
+                	}
+                
+                	-- Next, make the tools.
+                	local tools = {
+                		makeTool(name, id, "Pickaxe", power, tabs),
+                		makeTool(name, id, "Axe", power, tabs),
+                		makeTool(name, id, "Shovel", power, tabs),
+                		makeTool(name, id, "Sword", power, tabs),
+                		makeTool(name, id, "Hoe", power, tabs),
+                	}
+                
+                	-- Finally, make the recipes.
+                	local recipes = {
+                		makeRecipe(name, "Pickaxe", base),
+                		makeRecipe(name, "Axe", base),
+                		makeRecipe(name, "Shovel", base),
+                		makeRecipe(name, "Sword", base),
+                		makeRecipe(name, "Hoe", base)
+                	}
+                
+                	-- And now, print back to the user that we finished.
+                	mcreator:showMessage("Tool pack creation complete! Created " .. #textures .. " textures, " .. #tools .. " elements, and " .. #recipes .. " recipes.", "Tool Pack Created", "info")
                 end
                 """);
     }

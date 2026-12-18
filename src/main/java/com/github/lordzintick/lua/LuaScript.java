@@ -8,8 +8,8 @@ import net.mcreator.ui.MCreator;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.luaj.vm2.Globals;
-import org.luaj.vm2.LuaValue;
+import org.luaj.vm2.*;
+import org.luaj.vm2.lib.DebugLib;
 import org.luaj.vm2.lib.jse.CoerceJavaToLua;
 import org.luaj.vm2.lib.jse.JsePlatform;
 
@@ -25,6 +25,7 @@ import java.util.Optional;
 
 public class LuaScript {
     private static final Logger SCRIPT_LOG = LogManager.getLogger("Script Output");
+    public static final int MAX_INSTRUCTIONS = 100000;
 
     private final File scriptHandle;
     private Globals scriptGlobals;
@@ -87,6 +88,7 @@ public class LuaScript {
                 }
             }
         });
+        panel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
         return panel;
     }
@@ -103,12 +105,30 @@ public class LuaScript {
         globals.set("mcreator", CoerceJavaToLua.coerce(new MCreatorLuaAPI(mcreator, scriptsManager)));
     }
 
-    public void reloadScript(MCreator mcreator, ScriptsManager scriptsManager) {
+    public long reloadScript(MCreator mcreator, ScriptsManager scriptsManager) {
+        long startTime = System.currentTimeMillis();
+
         isErrored = false;
         try (FileReader reader = new FileReader(scriptHandle)) {
             Globals scriptGlobals = JsePlatform.standardGlobals();
             scriptGlobals.STDOUT = LuaUtil.toPrintStream(SCRIPT_LOG, Level.INFO);
             scriptGlobals.STDERR = LuaUtil.toPrintStream(SCRIPT_LOG, Level.ERROR);
+            scriptGlobals.get("package").set("path", LuaString.valueOf(FileUtil.getScriptsPath(mcreator.getWorkspace())));
+
+            scriptGlobals.load(new DebugLib() {
+                private int count = 0;
+
+                @Override
+                public void onInstruction(int pc, Varargs v, int top) {
+                    count++;
+                    if (count > MAX_INSTRUCTIONS) {
+                        throw new LuaError("Script exceeded maximum instruction limit.");
+                    }
+                    super.onInstruction(pc, v, top);
+                }
+            });
+            scriptGlobals.set("debug", LuaValue.NIL);
+
 
             loadDefaultAPI(scriptGlobals, mcreator, scriptsManager);
 
@@ -122,6 +142,9 @@ public class LuaScript {
             ScriptsManager.showScriptError(mcreator, this, new RuntimeException("An error occurred when parsing script file: " + e.getMessage(), e));
             isErrored = true;
         }
+
+        long endTime = System.currentTimeMillis();
+        return endTime - startTime;
     }
 
     public boolean has(String name) {

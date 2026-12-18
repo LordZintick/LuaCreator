@@ -77,11 +77,12 @@ public class ScriptsManager {
 
         long endTime = System.currentTimeMillis();
         long duration = endTime - startTime;
-        String msg = "Reload Lua Scripts completed in " + duration + "ms. \n" + count + " scripts loaded.";
+        String msg = "Lua Scripts reloaded in " + duration + "ms. \n" + count + " scripts loaded.";
+
+        if (showStatus) LuaScriptsWorkspacePanel.setStatus(msg);
         if (showDetails)
             JOptionPane.showMessageDialog(mcreator, msg, "Reload Complete", JOptionPane.INFORMATION_MESSAGE);
 
-        if (showStatus) LuaScriptsWorkspacePanel.setStatus(msg);
         LOG.info(msg);
     }
 

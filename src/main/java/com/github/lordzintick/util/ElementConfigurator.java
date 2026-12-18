@@ -13,6 +13,7 @@ import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
 import org.reflections.Reflections;
 
+import javax.swing.text.html.Option;
 import java.lang.reflect.*;
 import java.util.*;
 import java.util.function.BiFunction;
@@ -87,6 +88,28 @@ public final class ElementConfigurator {
         });
     }
 
+    public static void setArray(Object obj, String name, LuaTable table, Function<LuaValue, Object> mapper) {
+        Optional<Field> fieldOpt = getField(obj, name);
+        if (fieldOpt.isEmpty()) return;
+        Field field = fieldOpt.get();
+
+        Class<?> fieldType = field.getType();
+        if (!fieldType.isArray()) throw new IllegalArgumentException("Field \"" + name + "\" is not an array.");
+
+        Class<?> componentType = fieldType.getComponentType();
+        int length = table.rawlen();
+        Object typedArray = Array.newInstance(componentType, length);
+
+        for (int i = 1; i <= length; i++) {
+            LuaValue luaItem = table.get(i);
+            Object mappedValue = mapper.apply(luaItem);
+
+            Array.set(typedArray, i - 1, mappedValue);
+        }
+
+        setField(obj, name, typedArray);
+    }
+
     public static void setString(Object obj, String name, LuaValue value) {
         setField(obj, name, value.tojstring());
     }
@@ -137,7 +160,18 @@ public final class ElementConfigurator {
             if (fieldType.isPrimitive() || (String.class.isAssignableFrom(fieldType) && v.isstring())) {
                 setPrimitive(obj, name, v);
             } else {
-                if (List.class.isAssignableFrom(fieldType) && v.istable()) {
+                if (fieldType.isArray() && v.istable()) {
+                    Class<?> elemType = fieldType.getComponentType();
+
+                    var elemFactory = FACTORIES.get(elemType.getTypeName());
+
+                    if (elemFactory == null) {
+                        LOG.warn("No element factory found for \"{}\"; tried \"{}\"", elemType.getSimpleName(), elemType.getTypeName());
+                        return;
+                    }
+
+                    setArray(obj, name, v.checktable(), elem -> elemFactory.apply(mcreator, elem));
+                } else if (List.class.isAssignableFrom(fieldType) && v.istable()) {
                     Type type = field.get().getGenericType();
 
                     if (type instanceof ParameterizedType parameterizedType) {

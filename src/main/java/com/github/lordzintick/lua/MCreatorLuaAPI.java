@@ -1,11 +1,17 @@
 package com.github.lordzintick.lua;
 
+import com.github.lordzintick.util.DialogUtil;
 import com.github.lordzintick.util.ElementConfigurator;
+import com.github.lordzintick.util.FileUtil;
 import com.github.lordzintick.util.LuaUtil;
 import net.mcreator.element.GeneratableElement;
 import net.mcreator.element.ModElementType;
+import net.mcreator.element.parts.TabEntry;
+import net.mcreator.minecraft.ElementUtil;
 import net.mcreator.minecraft.TagType;
 import net.mcreator.ui.MCreator;
+import net.mcreator.ui.minecraft.MCItemHolder;
+import net.mcreator.ui.minecraft.TabListField;
 import net.mcreator.ui.workspace.resources.TextureType;
 import net.mcreator.workspace.Workspace;
 import net.mcreator.workspace.elements.ModElement;
@@ -13,17 +19,22 @@ import net.mcreator.workspace.elements.TagElement;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.luaj.vm2.*;
+import org.luaj.vm2.lib.jse.CoerceJavaToLua;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
+import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
-import java.util.ArrayList;
-import java.util.Locale;
-import java.util.Optional;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 
 public class MCreatorLuaAPI {
@@ -39,34 +50,104 @@ public class MCreatorLuaAPI {
         this.scriptsManager = scriptsManager;
     }
 
-    public LuaValue openInputDialog(String prompt, String title, String type) {
-        if (SwingUtilities.isEventDispatchThread()) {
-            return showPrompt(prompt, title, type);
+    public static List<String> getAPIFuncNames() {
+        Class<MCreatorLuaAPI> api = MCreatorLuaAPI.class;
+        ArrayList<String> names = new ArrayList<>();
+
+        for (Method method : api.getMethods()) {
+            if (Modifier.isPrivate(method.getModifiers())) continue;
+            names.add(method.getName());
         }
 
-        AtomicReference<String> result = new AtomicReference<>();
+        return Collections.unmodifiableList(names);
+    }
+
+    public LuaValue openInputDialog(String prompt, String title) {
+        return openDialog(() -> DialogUtil.showDialog(() -> DialogUtil.textField(mcreator, title, prompt, List.of()), LuaValue::valueOf));
+    }
+
+    public LuaValue openNumberPicker(String prompt, String title, double value, double min, double max, double stepSize) {
+        return openDialog(() -> DialogUtil.showDialog(() -> DialogUtil.numberField(mcreator, title, prompt, value, min, max, stepSize), LuaValue::valueOf));
+    }
+
+    public LuaTable openComplexInputDialog(String title, LuaTable inputs) {
+        LuaTable result = LuaTable.tableOf();
+        List<DialogUtil.InputComponent<?, ?>> inputComponents = new ArrayList<>();
+
+        LuaUtil.forEach(inputs, (k, v) -> {
+            if (!v.istable() && !v.isstring()) return;
+            DialogUtil.InputComponent<?, ?> input = parseInput(v);
+            inputComponents.add(input);
+        });
+
+        List<Object> dialogResults = DialogUtil.openGenericInputDialog(mcreator, title, inputComponents.toArray(DialogUtil.InputComponent[]::new));
+        AtomicInteger i = new AtomicInteger(1);
+        dialogResults.forEach(obj -> {
+            result.set(i.get(), CoerceJavaToLua.coerce(obj));
+            i.getAndIncrement();
+        });
+
+        return result;
+    }
+
+    private DialogUtil.InputComponent<?, ?> parseInput(LuaValue input) {
+        String type = input.istable() ? input.get("type").checkjstring() : input.tojstring();
+
+        return switch (type) {
+            case "label" -> new DialogUtil.InputComponent<>(new JLabel(input.get("text").checkjstring()));
+            case "text_input" -> new DialogUtil.InputComponent<>(new JTextField(input.get("text").optjstring("")), JTextField::getText);
+            case "number" -> new DialogUtil.InputComponent<>(new JSpinner(
+                    new SpinnerNumberModel(
+                            input.get("value").optdouble(0),
+                            input.get("min").optdouble(0),
+                            input.get("max").optdouble(100),
+                            input.get("step").optdouble(1))
+            ), JSpinner::getValue);
+            case "creative_tabs" -> new DialogUtil.InputComponent<>(new TabListField(mcreator), l -> l.getListElements().stream().map(TabEntry::getMappedValue).toList());
+            case "item" -> new DialogUtil.InputComponent<>(new MCItemHolder(mcreator, ElementUtil::loadBlocksAndItems), h -> h.getBlock().getMappedValue());
+            case "block" -> new DialogUtil.InputComponent<>(new MCItemHolder(mcreator, ElementUtil::loadBlocks), h -> h.getBlock().getMappedValue());
+            case "color" -> new DialogUtil.InputComponent<>(new JColorChooser(LuaUtil.parseColor(input.get("color"))), c -> {
+                Color color = c.getColor();
+                LuaTable colTbl = LuaTable.tableOf();
+
+                colTbl.set("r", color.getRed());
+                colTbl.set("g", color.getGreen());
+                colTbl.set("b", color.getBlue());
+                colTbl.set("a", color.getAlpha());
+                return colTbl;
+            });
+            default -> new DialogUtil.InputComponent<>(new JSeparator(JSeparator.HORIZONTAL));
+        };
+    }
+
+    private <V extends LuaValue> LuaValue openDialog(Supplier<V> dialoger) {
+        if (SwingUtilities.isEventDispatchThread()) return dialoger.get();
+
+        AtomicReference<V> result = new AtomicReference<>();
         try {
             SwingUtilities.invokeAndWait(() ->
-                    result.set(JOptionPane.showInputDialog(mcreator, prompt, title, typeFromString(type)))
-            );
+                    result.set(dialoger.get()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return LuaValue.NIL;
         } catch (InvocationTargetException e) {
-            throw new RuntimeException("Failed to show input dialog", e.getCause());
+            throw new RuntimeException("Failed to show dialog:", e.getCause());
         }
 
-        String value = result.get();
-        return value == null ? LuaValue.NIL : LuaValue.valueOf(value);
+        return result.get();
     }
 
-    private LuaValue showPrompt(String prompt, String title, String type) {
-        String value = JOptionPane.showInputDialog(mcreator, prompt, title, typeFromString(type));
-        return value == null ? LuaValue.NIL : LuaValue.valueOf(value);
-    }
 
     public LuaBoolean hasModElement(String name) {
         return LuaBoolean.valueOf(workspace.containsModElement(name));
+    }
+
+    public LuaBoolean hasTextureTemplate(String name) {
+        try {
+            return LuaBoolean.valueOf(FileUtil.getTemplateByName(name) != null);
+        } catch (IOException e) {
+            return LuaBoolean.FALSE;
+        }
     }
 
     public void runScript(String name, String methodName) {

@@ -37,6 +37,8 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 
 public final class LuaUtil {
     private LuaUtil() {}
@@ -203,7 +205,9 @@ public final class LuaUtil {
         }
     }
 
-    private static Color parseColor(LuaValue val) {
+    public static Color parseColor(LuaValue val) {
+        if (val.isnil()) return Color.WHITE;
+
         if (val.isstring()) {
             String hex = val.tojstring().trim();
             if (hex.startsWith("#")) hex = hex.substring(1);
@@ -212,6 +216,12 @@ public final class LuaUtil {
             if (hex.length() == 8) return new Color((int) Long.parseLong(hex, 16), true);
 
             throw new IllegalArgumentException("Expected #RRGGBB or #AARRGGBB color: " + val.tojstring());
+        } else if (val.istable()) {
+            LuaTable tbl = val.checktable();
+            int len = tbl.keys().length;
+            if (len < 3 || len > 4) throw new IllegalArgumentException("Color tables need 3 or 4 elements! The one provided has " + len + ".");
+
+            return new Color(tbl.get("r").checkint(), tbl.get("g").checkint(), tbl.get("b").checkint(), tbl.get("a").optint(255));
         }
         return new Color(val.toint(), true);
     }
@@ -255,6 +265,18 @@ public final class LuaUtil {
 
     private static int clampByte(int v) {
         return Math.clamp(v, 0, 255);
+    }
+
+    public static <T> T[] toArray(LuaTable table, Function<LuaValue, T> mapper, IntFunction<T[]> arrayGenerator) {
+        int length = table.rawlen();
+        T[] result = arrayGenerator.apply(length);
+
+        for (int i = 1; i <= length; i++) {
+            LuaValue item = table.get(i);
+            result[i - 1] = mapper.apply(item);
+        }
+
+        return result;
     }
 
     public static LuaTable toLuaTable(Object target) {

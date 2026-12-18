@@ -42,6 +42,10 @@ public final class FileUtil {
         return folder;
     }
 
+    public static String getScriptsPath(Workspace workspace) {
+        return getScriptsFolder(workspace).getAbsolutePath().replace("\\", "/");
+    }
+
     public static BufferedImage getImageResource(String path) {
         String normalized = path.startsWith("/") ? path : "/" + path;
 
@@ -85,15 +89,11 @@ public final class FileUtil {
         String fileName = name.endsWith(".png") ? name : name + ".png";
 
         File userTemplate = new File(UserFolderManager.getFileFromUserFolder(TEMPLATE_DIR), fileName);
-        if (userTemplate.isFile()) {
-            return ImageIO.read(userTemplate);
-        }
+        if (userTemplate.isFile()) return ImageIO.read(userTemplate);
 
         String resourcePath = TEMPLATE_DIR + "/" + fileName;
         try (InputStream in = PluginLoader.INSTANCE.getResourceAsStream(resourcePath)) {
-            if (in != null) {
-                return ImageIO.read(in);
-            }
+            if (in != null) return ImageIO.read(in);
         }
 
         return null;
