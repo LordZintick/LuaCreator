@@ -24,9 +24,8 @@ import net.mcreator.ui.workspace.resources.TextureType;
 
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
-import java.awt.AlphaComposite;
-import java.awt.Color;
-import java.awt.Graphics2D;
+import java.awt.*;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.lang.reflect.Array;
@@ -313,6 +312,45 @@ public final class LuaUtil {
                 img.setRGB(x, y, (na << 24) | (nr << 16) | (ng << 8) | nb);
             }
         }
+    }
+
+    public static Cursor getCursorByName(String name) {
+        if (name == null) return Cursor.getDefaultCursor();
+
+        String normalized = name.trim().toUpperCase().replace("_CURSOR", "");
+
+        int type = switch (normalized) {
+            case "CROSSHAIR" -> Cursor.CROSSHAIR_CURSOR;
+            case "TEXT"      -> Cursor.TEXT_CURSOR;
+            case "WAIT"      -> Cursor.WAIT_CURSOR;
+            case "HAND"      -> Cursor.HAND_CURSOR;
+            case "MOVE"      -> Cursor.MOVE_CURSOR;
+            case "N_RESIZE"  -> Cursor.N_RESIZE_CURSOR;
+            case "S_RESIZE"  -> Cursor.S_RESIZE_CURSOR;
+            case "E_RESIZE"  -> Cursor.E_RESIZE_CURSOR;
+            case "W_RESIZE"  -> Cursor.W_RESIZE_CURSOR;
+            case "NE_RESIZE" -> Cursor.NE_RESIZE_CURSOR;
+            case "NW_RESIZE" -> Cursor.NW_RESIZE_CURSOR;
+            case "SE_RESIZE" -> Cursor.SE_RESIZE_CURSOR;
+            case "SW_RESIZE" -> Cursor.SW_RESIZE_CURSOR;
+            default          -> Cursor.DEFAULT_CURSOR;
+        };
+
+        return Cursor.getPredefinedCursor(type);
+    }
+
+    public static LuaTable getMouseContext(MouseEvent e) {
+        LuaTable context = new LuaTable();
+
+        context.set("button", e.getButton());
+        context.set("count", e.getClickCount());
+        context.set("x", e.getLocationOnScreen().getX());
+        context.set("y", e.getLocationOnScreen().getY());
+        context.set("control", LuaBoolean.valueOf(e.isControlDown()));
+        context.set("shift", LuaBoolean.valueOf(e.isShiftDown()));
+        context.set("alt", LuaBoolean.valueOf(e.isAltDown()));
+
+        return context;
     }
 
     private static int clampByte(int v) {

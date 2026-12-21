@@ -25,6 +25,8 @@ import org.luaj.vm2.lib.jse.CoerceLuaToJava;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -91,6 +93,22 @@ public class MCreatorLuaAPI {
         return result;
     }
 
+    private DialogUtil.InputComponent<?, ?> nestedComponent(JComponent comp, LuaValue input) {
+        LuaValue childrenVal = input.get("children");
+        List<DialogUtil.InputComponent<?, ?>> children = new ArrayList<>();
+        if (!(childrenVal.isnil() || childrenVal.istable())) throw new IllegalArgumentException("Expected nil or table for \"children,\" got " + childrenVal.typename());
+        LuaUtil.forEach(childrenVal.checktable(), (_, v) -> {
+            children.add(parseInput(v));
+        });
+        children.forEach(ic -> comp.add(ic.uiComp()));
+
+        return new DialogUtil.InputComponent<>(comp, _ -> {
+            LuaTable inputs = new LuaTable();
+            children.forEach(ic -> inputs.add(CoerceJavaToLua.coerce(ic.get())));
+            return inputs;
+        });
+    }
+
     private DialogUtil.InputComponent<?, ?> parseInput(LuaValue input) {
         String type = input.istable() ? input.get("type").checkjstring() : input.tojstring();
 
@@ -117,6 +135,35 @@ public class MCreatorLuaAPI {
                 colTbl.set("a", color.getAlpha());
                 return colTbl;
             });
+            case "checkbox" -> new DialogUtil.InputComponent<>(new JCheckBox(input.get("label").optjstring(""), input.get("checked").optboolean(false)), JCheckBox::isSelected);
+            case "dropdown" -> {
+                LuaValue itemsVal = input.get("items");
+                List<String> items = new ArrayList<>();
+                if (!(itemsVal.isnil() || itemsVal.istable())) throw new IllegalArgumentException("Expected nil or table for \"items,\" got " + itemsVal.typename());
+                LuaUtil.forEach(itemsVal.checktable(), (_, v) -> {
+                    if (!v.isstring()) return;
+                    items.add(v.tojstring());
+                });
+
+                yield new DialogUtil.InputComponent<>(new JComboBox<>(items.toArray(String[]::new)), JComboBox::getSelectedItem);
+            }
+            case "panel" -> nestedComponent(new JPanel(new FlowLayout()), input);
+            case "scroll_panel" -> nestedComponent(new JScrollPane(), input);
+            case "button" -> {
+                LuaValue onClick = input.get("onclick");
+                JButton button = new JButton(input.get("text").optjstring("Button"));
+                button.addMouseListener(new MouseAdapter() {
+                    @Override
+                    public void mouseClicked(MouseEvent e) {
+                        if (onClick.isfunction()) {
+                            onClick.call(LuaUtil.getMouseContext(e));
+                        }
+                    }
+                });
+                button.setCursor(LuaUtil.getCursorByName(input.get("cursor").optjstring(null)));
+
+                yield new DialogUtil.InputComponent<>(button);
+            }
             default -> new DialogUtil.InputComponent<>(new JSeparator(JSeparator.HORIZONTAL));
         };
     }
