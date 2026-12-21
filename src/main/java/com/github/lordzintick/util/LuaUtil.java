@@ -1,6 +1,8 @@
 package com.github.lordzintick.util;
 
 import com.github.lordzintick.LuaCreatorPlugin;
+import com.github.lordzintick.lua.LuaScript;
+import com.github.lordzintick.lua.MCreatorLuaAPI;
 import net.mcreator.element.GeneratableElement;
 import net.mcreator.element.ModElementType;
 import net.mcreator.element.ModElementTypeLoader;
@@ -13,6 +15,7 @@ import net.mcreator.workspace.elements.ModElement;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.core.script.ScriptManager;
 import org.luaj.vm2.LuaFunction;
 import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
@@ -28,6 +31,7 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.*;
+import java.lang.reflect.Array;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import javax.swing.*;
@@ -335,6 +339,21 @@ public final class LuaUtil {
         return out;
     }
 
+    private static LuaValue toLuaArray(Object value) {
+        if (value == null || !value.getClass().isArray()) return LuaValue.NIL;
+
+        LuaTable table = new LuaTable();
+        int length = Array.getLength(value);
+
+        for (int i = 0; i < length; i++) {
+            Object elem = Array.get(value, i);
+            LuaValue luaVal = (elem != null && elem.getClass().isArray()) ? toLuaArray(elem) : CoerceJavaToLua.coerce(elem);
+            table.set(i, luaVal);
+        }
+
+        return table;
+    }
+
     private static LuaValue toLuaValue(Object value) {
         switch (value) {
             case null -> {
@@ -351,6 +370,10 @@ public final class LuaUtil {
                 return table;
             }
             default -> {}
+        }
+
+        if (value.getClass().isArray()) {
+            return toLuaArray(value);
         }
         return CoerceJavaToLua.coerce(value);
     }
