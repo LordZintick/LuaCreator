@@ -102,6 +102,10 @@ public final class ElementConfigurator {
 
         for (int i = 1; i <= length; i++) {
             LuaValue luaItem = table.get(i);
+            if (luaItem.isnil()) {
+                Array.set(typedArray, i - 1, null);
+                continue;
+            }
             Object mappedValue = mapper.apply(luaItem);
 
             Array.set(typedArray, i - 1, mappedValue);
@@ -170,7 +174,10 @@ public final class ElementConfigurator {
                         return;
                     }
 
-                    setArray(obj, name, v.checktable(), elem -> elemFactory.apply(mcreator, elem));
+                    setArray(obj, name, v.checktable(), elem -> {
+                        if (elem.isnil()) return null;
+                        return elemFactory.apply(mcreator, elem);
+                    });
                 } else if (List.class.isAssignableFrom(fieldType) && v.istable()) {
                     Type type = field.get().getGenericType();
 
