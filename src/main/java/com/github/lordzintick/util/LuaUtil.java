@@ -6,6 +6,7 @@ import com.github.lordzintick.lua.MCreatorLuaAPI;
 import net.mcreator.element.GeneratableElement;
 import net.mcreator.element.ModElementType;
 import net.mcreator.element.ModElementTypeLoader;
+import net.mcreator.generator.mapping.MappableElement;
 import net.mcreator.io.ResourcePointer;
 import net.mcreator.io.TemplatesLoader;
 import net.mcreator.ui.MCreator;
@@ -16,10 +17,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.script.ScriptManager;
-import org.luaj.vm2.LuaFunction;
-import org.luaj.vm2.LuaTable;
-import org.luaj.vm2.LuaValue;
-import org.luaj.vm2.Varargs;
+import org.luaj.vm2.*;
 import org.luaj.vm2.lib.jse.CoerceJavaToLua;
 import org.luaj.vm2.lib.jse.CoerceLuaToJava;
 import net.mcreator.ui.workspace.resources.TextureType;
@@ -43,6 +41,8 @@ import java.util.List;
 import java.util.function.*;
 
 public final class LuaUtil {
+    private static final Logger LOG = LogManager.getLogger("Lua Utilities");
+
     private LuaUtil() {}
 
     public static final List<String> BLOCKED_FIELDS = List.of("modElement", "_elementName", "_elementType", "override");
@@ -347,8 +347,8 @@ public final class LuaUtil {
 
         for (int i = 0; i < length; i++) {
             Object elem = Array.get(value, i);
-            LuaValue luaVal = (elem != null && elem.getClass().isArray()) ? toLuaArray(elem) : CoerceJavaToLua.coerce(elem);
-            table.set(i, luaVal);
+            LuaValue luaVal = toLuaValue(elem);
+            table.set(i + 1, luaVal);
         }
 
         return table;
@@ -369,9 +369,11 @@ public final class LuaUtil {
                 }
                 return table;
             }
+            case MappableElement mappable -> {
+                return LuaString.valueOf(mappable.getUnmappedValue());
+            }
             default -> {}
         }
-
         if (value.getClass().isArray()) {
             return toLuaArray(value);
         }

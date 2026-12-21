@@ -1,6 +1,7 @@
 package com.github.lordzintick.lua;
 
 import com.github.lordzintick.editor.LuaScriptsWorkspacePanel;
+import com.github.lordzintick.util.DialogUtil;
 import com.github.lordzintick.util.FileUtil;
 import com.google.common.base.Supplier;
 import com.google.common.base.Throwables;
@@ -11,6 +12,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import javax.swing.*;
+import java.awt.*;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.EventListener;
@@ -34,8 +36,18 @@ public class ScriptsManager {
     }
 
     public static void showScriptError(MCreator mcreator, LuaScript script, Throwable error) {
-        SwingUtilities.invokeLater(() ->
-                JOptionPane.showMessageDialog(mcreator, "\"" + script.name() + "\" has encountered a problem! Details:\n\n" + Throwables.getStackTraceAsString(error), "Script Error", JOptionPane.ERROR_MESSAGE));
+        SwingUtilities.invokeLater(() -> {
+            JTextArea msgLabel = new JTextArea(35, 120);
+            msgLabel.setText("\"" + script.name() + "\" has encountered a problem! Details:\n\n" + Throwables.getStackTraceAsString(error));
+            msgLabel.setEditable(false);
+            msgLabel.setLineWrap(true);
+            msgLabel.setWrapStyleWord(true);
+            msgLabel.setCaretPosition(0);
+
+            JScrollPane msgPane = new JScrollPane(msgLabel);
+
+            JOptionPane.showMessageDialog(mcreator, msgPane, "Script Error", JOptionPane.ERROR_MESSAGE);
+        });
     }
 
     public void addScriptStopListener(ScriptStopListener listener, ScriptStopEvent.Phase phase) {

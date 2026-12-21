@@ -54,7 +54,14 @@ public final class ElementConfigurator {
     }
 
     private static <T> BiFunction<MCreator, LuaValue, T> factory(BiFunction<Workspace, String, T> constructor) {
-        return (m, v) -> constructor.apply(m.getWorkspace(), v.checkjstring());
+        return (m, v) -> {
+            if (v.isnil()) return null;
+            if (v.isuserdata()) {
+                LOG.warn("V is Userdata!! V: {}", v.tojstring());
+                //return null;
+            }
+            return constructor.apply(m.getWorkspace(), v.tojstring());
+        };
     }
 
     private static <T> BiFunction<MCreator, LuaValue, T> singleFactory(Function<String, T> constructor) {
@@ -103,7 +110,7 @@ public final class ElementConfigurator {
         for (int i = 1; i <= length; i++) {
             LuaValue luaItem = table.get(i);
             if (luaItem.isnil()) {
-                Array.set(typedArray, i - 1, null);
+                Array.set(typedArray, i - 1, LuaValue.NIL);
                 continue;
             }
             Object mappedValue = mapper.apply(luaItem);
