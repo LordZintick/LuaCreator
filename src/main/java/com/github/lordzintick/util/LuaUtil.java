@@ -184,9 +184,16 @@ public final class LuaUtil {
     public static BufferedImage buildLayer(Workspace workspace, TextureType textureType, LuaTable layerDef, int width, int height) throws IOException {
         BufferedImage layer;
         LuaValue templateVal = layerDef.get("template");
+        LuaValue baseVal = layerDef.get("base");
+
         if (templateVal.isstring()) {
             ImageIcon img = resolveTemplateFile(templateVal.tojstring());
             layer = cloneArgb((BufferedImage) img.getImage());
+        } else if (baseVal.isstring()) {
+            File baseFile = workspace.getFolderManager().getTextureFile(baseVal.tojstring(), textureType);
+            if (!baseFile.isFile()) throw new IllegalArgumentException("Base texture not found: " + baseVal.tojstring());
+
+            layer = cloneArgb(ImageIO.read(baseFile));
         } else {
             layer = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         }

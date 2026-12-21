@@ -1,5 +1,6 @@
 package com.github.lordzintick.lua;
 
+import com.github.lordzintick.LuaCreatorPlugin;
 import com.github.lordzintick.editor.LuaScriptsWorkspacePanel;
 import com.github.lordzintick.util.DialogUtil;
 import com.github.lordzintick.util.FileUtil;
@@ -14,6 +15,8 @@ import org.apache.logging.log4j.Logger;
 import javax.swing.*;
 import java.awt.*;
 import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EventListener;
 import java.util.List;
@@ -48,6 +51,24 @@ public class ScriptsManager {
 
             JOptionPane.showMessageDialog(mcreator, msgPane, "Script Error", JOptionPane.ERROR_MESSAGE);
         });
+    }
+
+    public void createNewScript(String name, String template) {
+        File scriptFile = new File(FileUtil.getScriptsFolder(mcreator.getWorkspace()), name + ".lua");
+        try {
+            if (!scriptFile.createNewFile()) {
+                throw new IOException("Could not create new file!");
+            }
+        } catch (IOException ex) {
+            throw new RuntimeException("An error occurred when creating new script: ", ex);
+        }
+
+        try (FileWriter writer = new FileWriter(scriptFile)) {
+            writer.write(template);
+            LuaCreatorPlugin.getWorkspacePanel().reloadElements();
+        } catch (IOException ex) {
+            throw new RuntimeException("An error occurred when creating new script: ", ex);
+        }
     }
 
     public void addScriptStopListener(ScriptStopListener listener, ScriptStopEvent.Phase phase) {

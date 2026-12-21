@@ -1,22 +1,39 @@
 package com.github.lordzintick.util;
 
+import com.google.common.collect.ImmutableMap;
 import net.mcreator.io.UserFolderManager;
+import net.mcreator.plugin.Plugin;
 import net.mcreator.plugin.PluginLoader;
 import net.mcreator.workspace.Workspace;
+import org.apache.commons.lang3.tuple.ImmutablePair;
+import org.apache.commons.lang3.tuple.Pair;
 
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.*;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class FileUtil {
     private FileUtil() {}
+
+    private static final Pattern TEMPLATE_NAME_PATTERN =
+            Pattern.compile("^\\s*--\\s*@templatename\\s+(.+?)\\s*$", Pattern.CASE_INSENSITIVE);
+
+    public static final HashMap<String, String> SCRIPT_TEMPLATES = new HashMap<>();
+
+    public static void updateScriptTemplates() {
+        SCRIPT_TEMPLATES.putAll(listScriptTemplates());
+    }
 
     public static File getPluginFolder(Workspace workspace) {
         File folder = new File(workspace.getWorkspaceFolder(), ".luacreator");
@@ -94,6 +111,104 @@ public final class FileUtil {
         String resourcePath = TEMPLATE_DIR + "/" + fileName;
         try (InputStream in = PluginLoader.INSTANCE.getResourceAsStream(resourcePath)) {
             if (in != null) return ImageIO.read(in);
+        }
+
+        return null;
+    }
+
+    public static Path getUserHome() {
+        return UserFolderManager.getFileFromUserFolder(".").toPath().normalize().toAbsolutePath();
+    }
+
+    public static File getUserScriptTemplatesFolder() {
+        return getUserHome().resolve("templates", "lua_scripts").toFile();
+    }
+
+    public static String extractTemplateName(String content, String fallback) {
+        try (BufferedReader reader = new BufferedReader(new StringReader(content))) {
+            String line;
+            int linesChecked = 0;
+
+            while ((line = reader.readLine()) != null && linesChecked < 15) {
+                linesChecked++;
+                Matcher matcher = TEMPLATE_NAME_PATTERN.matcher(line);
+                if (matcher.matches()) {
+                    return matcher.group(1);
+                }
+            }
+        } catch (Exception _) {}
+
+        if (fallback.toLowerCase().endsWith(".lua")) {
+            return fallback.substring(0, fallback.length() - 4);
+        }
+        return fallback;
+    }
+
+    private static String removeTemplateName(String content) {
+        return TEMPLATE_NAME_PATTERN.matcher(content).replaceAll("");
+    }
+
+    public static Map<String, String> listScriptTemplates() {
+        Map<String, String> templates = new HashMap<>();
+
+        PluginLoader.INSTANCE.getResources("templates.lua_scripts", Pattern.compile(".*\\.lua$"))
+                .forEach(name -> {
+                    try (InputStream in = PluginLoader.INSTANCE.getResourceAsStream(name)) {
+                        if (in != null) {
+                            try (InputStreamReader reader = new InputStreamReader(in)) {
+                                String content = reader.readAllAsString();
+                                String templateName = extractTemplateName(content, name.substring(name.lastIndexOf('/') + 1));
+
+                                templates.put(templateName, removeTemplateName(content));
+                            }
+                        }
+                    } catch (IOException e) {
+                        throw new RuntimeException("I/O Exception when reading template file: ", e);
+                    }
+                });
+
+        File userTemplateFolder = getUserScriptTemplatesFolder();
+        File[] userTemplates = userTemplateFolder.listFiles();
+
+        if (!userTemplateFolder.isDirectory() || userTemplates == null) return Map.of();
+
+        for (File template : userTemplates) {
+            try (FileReader reader = new FileReader(template)) {
+                String content = reader.readAllAsString();
+
+                templates.put(extractTemplateName(content, template.getName()), removeTemplateName(content));
+            } catch (IOException e) {
+                throw new RuntimeException("I/O Exception when reading user template file: ", e);
+            }
+        }
+
+        return templates;
+    }
+
+    @Nullable
+    public static String getScriptTemplate(String name) {
+        String fileName = name.endsWith(".lua") ? name : name + ".lua";
+
+        File userTemplate = new File(UserFolderManager.getFileFromUserFolder(TEMPLATE_DIR), fileName);
+        if (userTemplate.isFile()) {
+            try (FileReader reader = new FileReader(userTemplate)) {
+                return reader.readAllAsString();
+            } catch (FileNotFoundException e) {
+                return null;
+            } catch (IOException e) {
+                throw new RuntimeException("I/O Exception when reading template file: ", e);
+            }
+        }
+
+        String resourcePath = TEMPLATE_DIR + "/" + fileName;
+        try (InputStream in = PluginLoader.INSTANCE.getResourceAsStream(resourcePath)) {
+            if (in != null) {
+                try (InputStreamReader reader = new InputStreamReader(in)) {
+                    return reader.readAllAsString();
+                }
+            }
+        } catch (IOException e) {
+            throw new RuntimeException("I/O Exception when reading template file: ", e);
         }
 
         return null;

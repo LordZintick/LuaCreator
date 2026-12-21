@@ -7,6 +7,7 @@ import com.github.lordzintick.util.LuaUtil;
 import net.mcreator.element.GeneratableElement;
 import net.mcreator.element.ModElementType;
 import net.mcreator.element.parts.TabEntry;
+import net.mcreator.io.UserFolderManager;
 import net.mcreator.minecraft.ElementUtil;
 import net.mcreator.minecraft.TagType;
 import net.mcreator.ui.MCreator;
@@ -14,12 +15,12 @@ import net.mcreator.ui.minecraft.MCItemHolder;
 import net.mcreator.ui.minecraft.TabListField;
 import net.mcreator.ui.workspace.resources.TextureType;
 import net.mcreator.workspace.Workspace;
-import net.mcreator.workspace.elements.ModElement;
-import net.mcreator.workspace.elements.TagElement;
+import net.mcreator.workspace.elements.*;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.luaj.vm2.*;
 import org.luaj.vm2.lib.jse.CoerceJavaToLua;
+import org.luaj.vm2.lib.jse.CoerceLuaToJava;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -238,6 +239,18 @@ public class MCreatorLuaAPI {
         LOG.error(msg);
     }
 
+    public LuaString getWorkspaceFolder() {
+        return LuaString.valueOf(workspace.getWorkspaceFolder().getAbsolutePath());
+    }
+
+    public LuaString getUserHome() {
+        return LuaString.valueOf(FileUtil.getUserHome().toString());
+    }
+
+    public LuaString getScriptsFolder() {
+        return LuaString.valueOf(FileUtil.getScriptsFolder(workspace).getAbsolutePath());
+    }
+
     public LuaValue createTag(String type, String identifier, LuaTable values) {
         TagElement tag = new TagElement(TagType.valueOf(type.trim().toUpperCase(Locale.ROOT)), identifier);
 
@@ -251,6 +264,35 @@ public class MCreatorLuaAPI {
         workspace.markDirty();
 
         return LuaString.valueOf(identifier);
+    }
+
+    public LuaValue addLangEntry(String key, String translation, LuaValue language) {
+        LinkedHashMap<String, String> langMap;
+        if (language.isstring()) {
+            langMap = workspace.getLanguageMap().get(language.tojstring());
+        } else {
+            langMap = workspace.getLanguageMap().get("en_us");
+        }
+
+        String prevVal = langMap.put(key, translation);
+        workspace.markDirty();
+        return prevVal == null ? LuaValue.NIL : LuaString.valueOf(prevVal);
+    }
+
+    public LuaValue createSound(String name, String category, LuaValue sounds, LuaValue subtitle) {
+        if (!sounds.istable()) return LuaValue.NIL;
+
+        List<String> soundList = new ArrayList<>();
+        LuaUtil.forEach(sounds.checktable(), (_, v) -> {
+            if (!v.isstring()) return;
+            soundList.add(v.tojstring());
+        });
+
+        SoundElement sound = new SoundElement(name, soundList, category, subtitle.isnil() ? null : subtitle.tojstring());
+        workspace.addSoundElement(sound);
+        workspace.markDirty();
+
+        return LuaString.valueOf(name);
     }
 
     public LuaValue createTexture(String textureTypeName, String name, LuaTable opts) throws IOException {
