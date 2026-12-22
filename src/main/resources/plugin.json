@@ -8,7 +8,7 @@
   "javaplugin": "com.github.lordzintick.LuaCreatorPlugin",
   "info": {
     "name": "LuaCreator",
-    "version": "1.3.2",
+    "version": "1.3.3",
     "description": "Adds Lua scripting to MCreator to allow for automation and dynamic abstraction of tasks.",
     "author": "LordZintick"
   }
