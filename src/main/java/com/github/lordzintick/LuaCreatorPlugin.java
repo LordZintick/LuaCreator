@@ -9,6 +9,7 @@ import net.mcreator.plugin.Plugin;
 import net.mcreator.plugin.PluginLoader;
 import net.mcreator.plugin.events.workspace.MCreatorClosedEvent;
 import net.mcreator.plugin.events.workspace.MCreatorLoadedEvent;
+import net.mcreator.preferences.PreferencesManager;
 import net.mcreator.ui.workspace.AbstractMainWorkspacePanel;
 import org.fife.ui.rsyntaxtextarea.AbstractTokenMakerFactory;
 import org.fife.ui.rsyntaxtextarea.TokenMaker;
@@ -26,11 +27,14 @@ import java.util.regex.Pattern;
 
 public class LuaCreatorPlugin extends JavaPlugin {
     private static AtomicReference<LuaScriptsWorkspacePanel> scriptsWorkspacePanel = new AtomicReference<>();
+    private static LuaCreatorPreferences prefs;
 
     public LuaCreatorPlugin(Plugin plugin) {
         super(plugin);
 
         ensureLuaTemplatesFolderExists();
+
+        prefs = new LuaCreatorPreferences("luacreator");
 
         AbstractTokenMakerFactory tokenFactory = (AbstractTokenMakerFactory) TokenMakerFactory.getDefaultInstance();
         tokenFactory.putMapping("text/mcreator-lua", MCreatorLuaTokenMaker.class.getName(),
@@ -45,6 +49,7 @@ public class LuaCreatorPlugin extends JavaPlugin {
     }
 
     public static LuaScriptsWorkspacePanel getWorkspacePanel() {return scriptsWorkspacePanel.get();}
+    public static LuaCreatorPreferences getPrefs() {return prefs;}
 
     private void ensureLuaTemplatesFolderExists() {
         File luaTemplatesDir = UserFolderManager.getFileFromUserFolder("templates/lua_scripts");

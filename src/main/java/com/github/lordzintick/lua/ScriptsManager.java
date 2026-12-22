@@ -88,7 +88,7 @@ public class ScriptsManager {
                 .findFirst();
     }
 
-    public void reloadScripts(boolean showDetails, boolean showStatus) {
+    public void reloadScripts(boolean showDetails) {
         File scriptsFolder = FileUtil.getScriptsFolder(workspace);
         if (!scriptsFolder.isDirectory()) return;
         LuaScriptsWorkspacePanel.setStatus("Reloading scripts...");
@@ -112,7 +112,7 @@ public class ScriptsManager {
         long duration = endTime - startTime;
         String msg = "Lua Scripts reloaded in " + duration + "ms. \n" + count + " scripts loaded.";
 
-        if (showStatus) LuaScriptsWorkspacePanel.setStatus(msg);
+        LuaScriptsWorkspacePanel.setStatus(msg);
         if (showDetails)
             JOptionPane.showMessageDialog(mcreator, msg, "Reload Complete", JOptionPane.INFORMATION_MESSAGE);
 

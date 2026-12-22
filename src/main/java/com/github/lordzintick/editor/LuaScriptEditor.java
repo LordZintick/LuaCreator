@@ -37,16 +37,10 @@ public class LuaScriptEditor extends RSyntaxTextArea {
         addKeyListener(new KeyAdapter() {
             @Override
             public void keyTyped(KeyEvent e) {
+                int caret = getCaretPosition();
                 if (e.getKeyChar() == '{') {
-                    int caret = getCaretPosition();
-                    try {
-                        if (!getText(caret, 1).equals("}")) {
-                            insert("}", caret);
-                            setCaretPosition(caret);
-                        } else {
-                            setCaretPosition(caret + 1);
-                        }
-                    } catch (BadLocationException _) {}
+                    insert("}", caret);
+                    setCaretPosition(caret);
                 }
             }
         });

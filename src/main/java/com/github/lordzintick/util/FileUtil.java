@@ -1,12 +1,8 @@
 package com.github.lordzintick.util;
 
-import com.google.common.collect.ImmutableMap;
 import net.mcreator.io.UserFolderManager;
-import net.mcreator.plugin.Plugin;
 import net.mcreator.plugin.PluginLoader;
 import net.mcreator.workspace.Workspace;
-import org.apache.commons.lang3.tuple.ImmutablePair;
-import org.apache.commons.lang3.tuple.Pair;
 
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
@@ -14,22 +10,22 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.*;
-import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class FileUtil {
     private FileUtil() {}
 
-    private static final Pattern TEMPLATE_NAME_PATTERN =
-            Pattern.compile("^\\s*--\\s*@templatename\\s+(.+?)\\s*$", Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern SCRIPT_TEMPLATE_NAME_PATTERN = Pattern.compile("^\\s*--\\s*@templatename\\s+(.+?)\\s*$", Pattern.CASE_INSENSITIVE);
+    private static final String TEMPLATE_DIR = "templates/textures/texturemaker";
+
+    private static final HashMap<String, BufferedImage> IMAGE_CACHE = new HashMap<>();
     public static final HashMap<String, String> SCRIPT_TEMPLATES = new HashMap<>();
+
 
     public static void updateScriptTemplates() {
         SCRIPT_TEMPLATES.putAll(listScriptTemplates());
@@ -66,6 +62,8 @@ public final class FileUtil {
     public static BufferedImage getImageResource(String path) {
         String normalized = path.startsWith("/") ? path : "/" + path;
 
+        if (IMAGE_CACHE.containsKey(normalized)) return IMAGE_CACHE.get(normalized);
+
         try (InputStream in = FileUtil.class.getResourceAsStream(normalized)) {
             if (in == null)
                 throw new IllegalArgumentException("Resource not found in classpath: " + normalized);
@@ -75,6 +73,7 @@ public final class FileUtil {
             if (image == null)
                 throw new IOException("Decoding error: " + normalized);
 
+            IMAGE_CACHE.put(normalized, image);
             return image;
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to load image: " + normalized, e);
@@ -85,21 +84,16 @@ public final class FileUtil {
         int newWidth = (int) Math.round(icon.getIconWidth() * scale);
         int newHeight = (int) Math.round(icon.getIconHeight() * scale);
 
-        BufferedImage scaled = new BufferedImage(
-                newWidth, newHeight, BufferedImage.TYPE_INT_ARGB
-        );
+        BufferedImage scaled = new BufferedImage(newWidth, newHeight, BufferedImage.TYPE_INT_ARGB);
+
         Graphics2D g2d = scaled.createGraphics();
-        g2d.setRenderingHint(
-                RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
-        );
+        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+
         g2d.drawImage(icon.getImage(), 0, 0, newWidth, newHeight, null);
         g2d.dispose();
 
         return new ImageIcon(scaled);
     }
-
-    private static final String TEMPLATE_DIR = "templates/textures/texturemaker";
 
     @Nullable
     public static BufferedImage getTemplateByName(String name) throws IOException {
@@ -131,7 +125,7 @@ public final class FileUtil {
 
             while ((line = reader.readLine()) != null && linesChecked < 15) {
                 linesChecked++;
-                Matcher matcher = TEMPLATE_NAME_PATTERN.matcher(line);
+                Matcher matcher = SCRIPT_TEMPLATE_NAME_PATTERN.matcher(line);
                 if (matcher.matches()) {
                     return matcher.group(1);
                 }
@@ -145,7 +139,7 @@ public final class FileUtil {
     }
 
     private static String removeTemplateName(String content) {
-        return TEMPLATE_NAME_PATTERN.matcher(content).replaceAll("");
+        return SCRIPT_TEMPLATE_NAME_PATTERN.matcher(content).replaceAll("");
     }
 
     public static Map<String, String> listScriptTemplates() {
@@ -183,34 +177,5 @@ public final class FileUtil {
         }
 
         return templates;
-    }
-
-    @Nullable
-    public static String getScriptTemplate(String name) {
-        String fileName = name.endsWith(".lua") ? name : name + ".lua";
-
-        File userTemplate = new File(UserFolderManager.getFileFromUserFolder(TEMPLATE_DIR), fileName);
-        if (userTemplate.isFile()) {
-            try (FileReader reader = new FileReader(userTemplate)) {
-                return reader.readAllAsString();
-            } catch (FileNotFoundException e) {
-                return null;
-            } catch (IOException e) {
-                throw new RuntimeException("I/O Exception when reading template file: ", e);
-            }
-        }
-
-        String resourcePath = TEMPLATE_DIR + "/" + fileName;
-        try (InputStream in = PluginLoader.INSTANCE.getResourceAsStream(resourcePath)) {
-            if (in != null) {
-                try (InputStreamReader reader = new InputStreamReader(in)) {
-                    return reader.readAllAsString();
-                }
-            }
-        } catch (IOException e) {
-            throw new RuntimeException("I/O Exception when reading template file: ", e);
-        }
-
-        return null;
     }
 }

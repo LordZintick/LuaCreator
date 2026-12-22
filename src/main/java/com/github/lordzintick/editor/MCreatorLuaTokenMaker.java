@@ -8,6 +8,7 @@ import org.fife.ui.rsyntaxtextarea.modes.LuaTokenMaker;
 import javax.swing.text.Segment;
 import java.awt.*;
 import java.util.Arrays;
+import java.util.List;
 
 public class MCreatorLuaTokenMaker extends LuaTokenMaker {
     public static final int MCREATOR_KEYWORD = TokenTypes.DEFAULT_NUM_TOKEN_TYPES;
@@ -27,7 +28,7 @@ public class MCreatorLuaTokenMaker extends LuaTokenMaker {
         SyntaxScheme scheme = textArea.getSyntaxScheme();
         Style[] expandedStyles = Arrays.copyOf(scheme.getStyles(), TOTAL_TOKEN_TYPES);
 
-        Color mcreatorColor = new Color(84, 152, 255);
+        Color mcreatorColor = new Color(140, 142, 251);
         expandedStyles[MCREATOR_KEYWORD] = new Style(mcreatorColor, null, textArea.getFont().deriveFont(Font.BOLD));
         expandedStyles[MCREATOR_API_FUNC] = new Style(mcreatorColor.darker(), null, textArea.getFont().deriveFont(Font.ITALIC));
 

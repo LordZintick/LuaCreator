@@ -43,7 +43,7 @@ rootProject.project(':MCreator').afterEvaluate { mcreator ->
 }
 
 tasks.jar {
-    archiveFileName.set("luacreator-20263.zip")
+    archiveFileName.set("luacreator-20263-${version}.zip")
 
     from {
         configurations.export.collect { it.isDirectory() ? it : zipTree(it) }

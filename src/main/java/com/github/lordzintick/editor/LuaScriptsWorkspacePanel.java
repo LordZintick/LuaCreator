@@ -9,16 +9,11 @@ import com.github.lordzintick.util.Validator;
 import net.mcreator.ui.MCreator;
 import net.mcreator.ui.MCreatorTabs;
 import net.mcreator.ui.init.UIRES;
-import net.mcreator.ui.workspace.AbstractMainWorkspacePanel;
 import net.mcreator.ui.workspace.AbstractWorkspacePanel;
 import net.mcreator.workspace.Workspace;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
-import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
-import org.fife.ui.rsyntaxtextarea.SyntaxScheme;
-import org.fife.ui.rsyntaxtextarea.Theme;
 import org.fife.ui.rtextarea.RTextScrollPane;
 import org.jspecify.annotations.NonNull;
 
@@ -26,19 +21,13 @@ import javax.swing.*;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.text.BadLocationException;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
-import java.awt.event.KeyAdapter;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
-import java.io.File;
-import java.io.FileWriter;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.util.*;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -78,6 +67,14 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
 
         toolbar.add(new JSeparator(SwingConstants.VERTICAL));
 
+        JButton importScriptsButton = createImportScriptsButton();
+        toolbar.add(importScriptsButton);
+
+        JButton exportScriptsButton = createExportScriptButton();
+        toolbar.add(exportScriptsButton);
+
+        toolbar.add(new JSeparator(SwingConstants.VERTICAL));
+
         JButton duplicateScriptButton = createDuplicateScriptButton();
         toolbar.add(duplicateScriptButton);
 
@@ -103,7 +100,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
 
         add(scrollPane, BorderLayout.CENTER);
 
-        scriptsManager.reloadScripts(false, false);
+        scriptsManager.reloadScripts(LuaCreatorPlugin.getPrefs().showReloadStats.get());
         refreshScriptsDisplay(mcreator);
     }
 
@@ -113,7 +110,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (SwingUtilities.isLeftMouseButton(e)) {
-                    scriptsManager.reloadScripts(true, true);
+                    scriptsManager.reloadScripts(LuaCreatorPlugin.getPrefs().showReloadStats.get());
                 }
             }
         });
@@ -254,11 +251,108 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
         return duplicateScriptButton;
     }
 
+    private @NonNull JButton createImportScriptsButton() {
+        JButton importScriptsButton = new JButton("Import Scripts", new ImageIcon(FileUtil.getImageResource("img/import_script.png")));
+        JFileChooser fileChooser = new JFileChooser();
+        fileChooser.setDialogTitle("Import Scripts");
+        fileChooser.setMultiSelectionEnabled(true);
+        fileChooser.setFileFilter(new FileNameExtensionFilter("Lua Scripts", "lua"));
+
+        importScriptsButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    int result = fileChooser.showDialog(mcreator, "Import");
+
+                    if (result == JFileChooser.APPROVE_OPTION) {
+                        File[] scripts = fileChooser.getSelectedFiles();
+
+                        for (File script : scripts) {
+                            File imported = FileUtil.getScriptsFolder(mcreator.getWorkspace()).toPath().resolve(script.getName())
+                                    .normalize().toAbsolutePath().toFile();
+
+                            if (imported.exists()) {
+                                if (JOptionPane.showConfirmDialog(mcreator,
+                                        "Script \"" + script.getName() + "\" already exists! Are you sure you want to replace it?",
+                                        "Script Import Conflict", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+                                    continue;
+                                }
+                            }
+
+                            try {
+                                if (!imported.createNewFile()) continue;
+                                try (FileReader reader = new FileReader(script); FileWriter writer = new FileWriter(imported)) {
+                                    writer.write(reader.readAllAsString());
+
+                                    reloadElements();
+                                }
+                            } catch (IOException ex) {
+                                throw new RuntimeException("I/O Exception when importing script file:", ex);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        importScriptsButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return importScriptsButton;
+    }
+
+    private @NonNull JButton createExportScriptButton() {
+        JButton exportScriptButton = new JButton("Export Script", new ImageIcon(FileUtil.getImageResource("img/export_script.png")));
+        JFileChooser fileSaver = new JFileChooser();
+        fileSaver.setDialogTitle("Export Script");
+        fileSaver.setFileFilter(new FileNameExtensionFilter("Lua Scripts", "lua"));
+
+        exportScriptButton.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && selectedScript.get() != null) {
+                    int result = fileSaver.showDialog(mcreator, "Export");
+
+                    if (result == JFileChooser.APPROVE_OPTION) {
+                        File target = fileSaver.getSelectedFile();
+
+                        if (!target.getName().toLowerCase().endsWith(".lua")) {
+                            target = new File(target.getParentFile(), target.getName() + ".lua");
+                        }
+
+                        if (target.exists()) {
+                            if (JOptionPane.showConfirmDialog(mcreator,
+                                    "File \"" + target.getName() + "\" already exists at this location! Are you sure you want to replace it?",
+                                    "Script Export Conflict", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+                                return;
+                            }
+                        } else {
+                            try {
+                                if (!target.createNewFile()) return;
+                            } catch (IOException ex) {
+                                throw new RuntimeException("I/O Exception when creating new file:", ex);
+                            }
+                        }
+
+                        try (FileWriter writer = new FileWriter(target)) {
+                            writer.write(selectedScript.get().read());
+
+                            JOptionPane.showMessageDialog(mcreator, "Successfully exported \"" + selectedScript.get().name() + "\" to \"" + target.getAbsolutePath() + "\"!",
+                                    "Script Export Complete", JOptionPane.INFORMATION_MESSAGE);
+                        } catch (IOException ex) {
+                            throw new RuntimeException("I/O Exception when writing to file:", ex);
+                        }
+                    }
+                }
+            }
+        });
+        exportScriptButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+
+        return exportScriptButton;
+    }
+
     private void applyLuaEditorToolbar(JPanel editorPanel, LuaScript script) {
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
         AtomicReference<LuaScript> scriptRef = new AtomicReference<>(script);
 
-        JLabel lastSavedLabel = new JLabel("");
+        JLabel lastSavedLabel = new JLabel("Editing " + script.name());
         JButton reloadButton = createReloadButton(scriptRef, lastSavedLabel);
         toolbar.add(reloadButton);
 
@@ -388,7 +482,7 @@ public class LuaScriptsWorkspacePanel extends AbstractWorkspacePanel {
 
     @Override
     public void reloadElements() {
-        scriptsManager.reloadScripts(false, true);
+        scriptsManager.reloadScripts(LuaCreatorPlugin.getPrefs().showReloadStats.get());
         refreshScriptsDisplay(workspacePanel.getMCreator());
     }
 
