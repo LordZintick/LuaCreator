@@ -11,6 +11,7 @@ import net.mcreator.io.UserFolderManager;
 import net.mcreator.minecraft.ElementUtil;
 import net.mcreator.minecraft.TagType;
 import net.mcreator.ui.MCreator;
+import net.mcreator.ui.component.JColor;
 import net.mcreator.ui.minecraft.MCItemHolder;
 import net.mcreator.ui.minecraft.TabListField;
 import net.mcreator.ui.workspace.resources.TextureType;
@@ -125,7 +126,7 @@ public class MCreatorLuaAPI {
             case "creative_tabs" -> new DialogUtil.InputComponent<>(new TabListField(mcreator), l -> l.getListElements().stream().map(TabEntry::getMappedValue).toList());
             case "item" -> new DialogUtil.InputComponent<>(new MCItemHolder(mcreator, ElementUtil::loadBlocksAndItems), h -> h.getBlock().getMappedValue());
             case "block" -> new DialogUtil.InputComponent<>(new MCItemHolder(mcreator, ElementUtil::loadBlocks), h -> h.getBlock().getMappedValue());
-            case "color" -> new DialogUtil.InputComponent<>(new JColorChooser(LuaUtil.parseColor(input.get("color"))), c -> {
+            case "color" -> new DialogUtil.InputComponent<>(new JColor(mcreator, false, false), c -> {
                 Color color = c.getColor();
                 LuaTable colTbl = LuaTable.tableOf();
 

@@ -11,6 +11,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
+import org.luaj.vm2.lib.jse.CoerceLuaToJava;
 import org.reflections.Reflections;
 
 import javax.swing.text.html.Option;
@@ -47,10 +48,32 @@ public final class ElementConfigurator {
         FACTORIES.put(TextureHolder.class.getTypeName(), factory(TextureHolder::new));
 
         FACTORIES.put(Procedure.class.getTypeName(), singleFactory(Procedure::new));
-        FACTORIES.put(LogicProcedure.class.getTypeName(), singleFactory(s -> new LogicProcedure(s, true)));
-        FACTORIES.put(StringProcedure.class.getTypeName(), singleFactory(s -> new StringProcedure(s, "")));
-        FACTORIES.put(NumberProcedure.class.getTypeName(), singleFactory(s -> new NumberProcedure(s, 0)));
-        FACTORIES.put(StringListProcedure.class.getTypeName(), singleFactory(s -> new StringListProcedure(s, List.of())));
+        FACTORIES.put(LogicProcedure.class.getTypeName(), valueProcFactory(LogicProcedure::new, true));
+        FACTORIES.put(StringProcedure.class.getTypeName(), valueProcFactory(StringProcedure::new, ""));
+        FACTORIES.put(NumberProcedure.class.getTypeName(), valueProcFactory(NumberProcedure::new, 0d));
+        FACTORIES.put(StringListProcedure.class.getTypeName(), valueProcFactory(StringListProcedure::new, List.of()));
+    }
+
+    private static <T, V> BiFunction<MCreator, LuaValue, T> valueProcFactory(BiFunction<String, V, T> constructor, V defaultVal) {
+        return (_, v) -> {
+            if (v.istable()) {
+                if (!v.get("fixedValue").isnil()) {
+                    Object raw = LuaUtil.toJavaObject(v.get("fixedValue"));
+                    if (raw instanceof Number num) {
+                        return constructor.apply("", (V) Double.valueOf(num.doubleValue()));
+                    } else {
+                        return constructor.apply("", (V) raw);
+                    }
+                } else if (!v.get("name").isnil()) {
+                    return constructor.apply(v.get("name").tojstring(), defaultVal);
+                }
+                return constructor.apply("", defaultVal);
+            } else if (v.isstring()) {
+                return constructor.apply(v.tojstring(), defaultVal);
+            } else {
+                throw new IllegalArgumentException("Bad type for procedure reference; expected table or string, got " + v.typename());
+            }
+        };
     }
 
     private static <T> BiFunction<MCreator, LuaValue, T> factory(BiFunction<Workspace, String, T> constructor) {
@@ -145,6 +168,7 @@ public final class ElementConfigurator {
         switch (value.typename()) {
             case "string" -> setString(obj, name, value);
             case "number" -> {
+                LOG.debug("Setting \"{}\" to \"{}\". Is int? {}", name, value, value.isint());
                 if (value.isint()) {
                     setInt(obj, name, value);
                 } else {
@@ -185,7 +209,7 @@ public final class ElementConfigurator {
                         if (elem.isnil()) return null;
                         return elemFactory.apply(mcreator, elem);
                     });
-                } else if (List.class.isAssignableFrom(fieldType) && v.istable()) {
+                } else if (fieldType.getSimpleName().toLowerCase().contains("list")) {
                     Type type = field.get().getGenericType();
 
                     if (type instanceof ParameterizedType parameterizedType) {

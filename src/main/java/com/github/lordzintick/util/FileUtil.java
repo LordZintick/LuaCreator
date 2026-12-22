@@ -3,6 +3,8 @@ package com.github.lordzintick.util;
 import net.mcreator.io.UserFolderManager;
 import net.mcreator.plugin.PluginLoader;
 import net.mcreator.workspace.Workspace;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
@@ -17,6 +19,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class FileUtil {
+    private static final Logger LOG = LogManager.getLogger("File Utilities");
     private FileUtil() {}
 
 
@@ -98,13 +101,20 @@ public final class FileUtil {
     @Nullable
     public static BufferedImage getTemplateByName(String name) throws IOException {
         String fileName = name.endsWith(".png") ? name : name + ".png";
+        LOG.debug("Finding template \"{}\"", fileName);
 
         File userTemplate = new File(UserFolderManager.getFileFromUserFolder(TEMPLATE_DIR), fileName);
-        if (userTemplate.isFile()) return ImageIO.read(userTemplate);
+        if (userTemplate.isFile() && userTemplate.exists()) {
+            LOG.debug("Loading user template at \"{}\"", userTemplate.getAbsolutePath());
+            return ImageIO.read(userTemplate);
+        }
 
         String resourcePath = TEMPLATE_DIR + "/" + fileName;
         try (InputStream in = PluginLoader.INSTANCE.getResourceAsStream(resourcePath)) {
-            if (in != null) return ImageIO.read(in);
+            if (in != null) {
+                LOG.debug("Loading builtin template at \"{}\"", resourcePath);
+                return ImageIO.read(in);
+            }
         }
 
         return null;

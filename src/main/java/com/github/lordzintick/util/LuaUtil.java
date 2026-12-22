@@ -1,22 +1,15 @@
 package com.github.lordzintick.util;
 
-import com.github.lordzintick.LuaCreatorPlugin;
-import com.github.lordzintick.lua.LuaScript;
-import com.github.lordzintick.lua.MCreatorLuaAPI;
 import net.mcreator.element.GeneratableElement;
 import net.mcreator.element.ModElementType;
 import net.mcreator.element.ModElementTypeLoader;
 import net.mcreator.generator.mapping.MappableElement;
-import net.mcreator.io.ResourcePointer;
-import net.mcreator.io.TemplatesLoader;
 import net.mcreator.ui.MCreator;
-import net.mcreator.ui.init.ImageMakerTexturesCache;
 import net.mcreator.workspace.Workspace;
 import net.mcreator.workspace.elements.ModElement;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.apache.logging.log4j.core.script.ScriptManager;
 import org.luaj.vm2.*;
 import org.luaj.vm2.lib.jse.CoerceJavaToLua;
 import org.luaj.vm2.lib.jse.CoerceLuaToJava;
@@ -30,13 +23,12 @@ import java.awt.image.BufferedImage;
 import java.io.*;
 import java.lang.reflect.Array;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
+import java.util.*;
 import javax.swing.*;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.*;
 
 public final class LuaUtil {
@@ -186,6 +178,7 @@ public final class LuaUtil {
         LuaValue baseVal = layerDef.get("base");
 
         if (templateVal.isstring()) {
+            LOG.debug("Getting template \"{}\"", templateVal.tojstring());
             ImageIcon img = resolveTemplateFile(templateVal.tojstring());
             layer = cloneArgb((BufferedImage) img.getImage());
         } else if (baseVal.isstring()) {
@@ -209,6 +202,7 @@ public final class LuaUtil {
     private static ImageIcon resolveTemplateFile(String template) {
         try {
             BufferedImage templateImg = FileUtil.getTemplateByName(template);
+            LOG.debug("Template is null? {}", templateImg == null);
             if (templateImg == null) throw new IllegalArgumentException("Template not found: \"" + template + "\"");
 
             return new ImageIcon(templateImg);
@@ -423,5 +417,35 @@ public final class LuaUtil {
             return toLuaArray(value);
         }
         return CoerceJavaToLua.coerce(value);
+    }
+
+    public static Object toJavaObject(LuaValue val) {
+        if (val == null || val.isnil()) return null;
+
+        if (val.istable()) {
+            LuaTable table = val.checktable();
+            if (isArray(table)) {
+                List<Object> list = new ArrayList<>();
+                for (int i = 1; i <= table.rawlen(); i++) {
+                    list.add(toJavaObject(table.get(i)));
+                }
+                return list;
+            } else {
+                Map<Object, Object> map = new LinkedHashMap<>();
+                forEach(table, (k, v) -> map.put(toJavaObject(k), toJavaObject(v)));
+                return map;
+            }
+        }
+
+        return CoerceLuaToJava.coerce(val, Object.class);
+    }
+
+    private static boolean isArray(LuaTable table) {
+        int length = table.rawlen();
+        if (length == 0) return false;
+
+        AtomicInteger count = new AtomicInteger();
+        forEach(table, (_, _) -> count.getAndIncrement());
+        return count.get() == length;
     }
 }
