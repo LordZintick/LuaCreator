@@ -190,6 +190,17 @@ public class MCreatorLuaAPI {
         return LuaBoolean.valueOf(workspace.containsModElement(name));
     }
 
+    public LuaValue getModElementConfig(String name) {
+        String normalname = name.trim().replace("CUSTOM:", "");
+        if (!workspace.containsModElement(normalname)) return LuaValue.NIL;
+
+        ModElement elem = workspace.getModElementByName(normalname);
+        if (elem == null) return LuaValue.NIL;
+        GeneratableElement generatable = elem.getGeneratableElement();
+
+        return LuaUtil.getModElementInfo(elem, generatable);
+    }
+
     public LuaBoolean hasTextureTemplate(String name) {
         try {
             return LuaBoolean.valueOf(FileUtil.getTemplateByName(name) != null);
